@@ -1,4 +1,5 @@
 import { store } from "../main.js";
+import Forum from "../components/Forum.js";
 
 const API = "/api/chat";
 const AUTH = "/api/auth";
@@ -50,6 +51,7 @@ const CATEGORIES = [
         channels: [
             { id: "rules", icon: "\u{1F4DC}", post: ["a101"], topic: "Please read these before chatting." },
             { id: "announcements", icon: "\u{1F4E2}", post: ["a101"], topic: "Official news and updates from a101." },
+            { id: "updates", icon: "\u{1F195}", post: ["a101", "admin"], topic: "Site and list updates. Only admins can post here." },
         ],
     },
     {
@@ -65,6 +67,8 @@ const CATEGORIES = [
             { id: "list-talk", topic: "Discuss the rankings, tiers and placements." },
             { id: "records", topic: "Share your records and completions." },
             { id: "level-requests", topic: "Suggest levels to add to the list." },
+            // a forum, not a chat: it has its own view and is never polled like a text channel
+            { id: "suggestions", icon: "\u{1F4A1}", forum: true, topic: "Send your ideas for the list and the site." },
         ],
     },
     {
@@ -214,7 +218,7 @@ const Avatar = {
 };
 
 export default {
-    components: { Avatar },
+    components: { Avatar, Forum },
     template: `
         <main class="page-chat">
             <div class="dc">
@@ -261,7 +265,7 @@ export default {
                                 :key="ch.id"
                                 type="button"
                                 class="dc-channel"
-                                :class="{ active: view === 'chat' && !inConvo && ch.id === channel, unread: isUnread(ch.id) }"
+                                :class="{ active: ch.forum ? view === 'forum' : view === 'chat' && !inConvo && ch.id === channel, unread: isUnread(ch.id) }"
                                 @click="selectChannel(ch.id)"
                             >
                                 <span class="dc-hash">{{ ch.icon || '#' }}</span>
@@ -377,18 +381,20 @@ export default {
                             <p v-else-if="searchQ.trim().length < 2" class="dc-members-empty">Type at least 2 letters.</p>
                         </div>
                     </div>
-                    <div v-show="view === 'chat'" class="dc-mobile-channels">
+                    <div v-show="view === 'chat' || view === 'forum'" class="dc-mobile-channels">
                         <button
                             v-for="ch in allChannels"
                             :key="ch.id"
                             type="button"
-                            :class="{ active: !inConvo && ch.id === channel }"
+                            :class="{ active: ch.forum ? view === 'forum' : view === 'chat' && !inConvo && ch.id === channel }"
                             @click="selectChannel(ch.id)"
                         >{{ ch.icon || '#' }} {{ ch.id }}</button>
                         <button v-if="username" type="button" @click="openFriends">&#128101; Friends</button>
                         <button v-for="d in dmList" :key="'m-' + d.user" type="button" :class="{ active: dm.toLowerCase() === d.user.toLowerCase() }" @click="openDm(d.user)">@ {{ d.user }}</button>
                         <button v-for="g in groups" :key="'mg-' + g.id" type="button" :class="{ active: groupId === g.id }" @click="openGroup(g.id)">&#128101; {{ groupLabel(g) }}</button>
                     </div>
+
+                    <Forum v-if="view === 'forum'" :auth="headers" :username="username" :is-mod="isMod"></Forum>
 
                     <section v-show="view === 'friends'" class="dc-friends">
                         <header class="dc-header">
@@ -2694,6 +2700,10 @@ export default {
             await this.poll();
         },
         async selectChannel(id, force = false) {
+            if (CHANNELS.find((c) => c.id === id)?.forum) {
+                this.view = "forum";
+                return;
+            }
             this.view = "chat";
             if (!force && !this.inConvo && id === this.channel) return;
             this.channel = id;
@@ -2777,7 +2787,7 @@ export default {
                     "8ball": "ask the magic 8 ball",
                     choose: "pick one: /choose a | b | c",
                     rank: "find a level on the lists",
-                    level: "show a level card",
+                    level: "full level info: ID, creators, points and records",
                     top: "top 5 of the main list",
                     orbs: "see someone's orbs",
                 };                const all = [...this.botCommands.builtin.map((name) => ({ name, cmd: true, bot: botOf(name), desc: desc[name] || "" })), ...this.botCommands.custom.map((c) => ({ name: c.name, cmd: true, bot: "a101 Bot", desc: "custom: " + c.reply.slice(0, 40) }))];

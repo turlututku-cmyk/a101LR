@@ -1,9 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
+import { score } from "../js/score.js";
 
 // channel id -> config. `post` limits who can send (by role); omitted = everyone logged in.
 const CHANNELS = {
     rules: { post: ["a101"] },
     announcements: { post: ["a101"] },
+    updates: { post: ["a101", "admin"] },
     general: {},
     "off-topic": {},
     "list-talk": {},
@@ -51,6 +53,16 @@ const GIF_RE = /^[A-Za-z0-9_-]{1,50}\.(gif|mp4)$/;
 const MAX_MESSAGES = 100;
 const MAX_TEXT = 300;
 const MAX_BIO = 190;
+
+// suggestions forum: every suggestion is its own post with votes and replies
+const FORUM_MAX_POSTS = 200;
+const FORUM_MAX_REPLIES = 100;
+const FORUM_TITLE = 80;
+const FORUM_BODY = 1000;
+const FORUM_REPLY = 300;
+const FORUM_STATUSES = ["open", "planned", "added", "declined"];
+// padded so that listing the keys gives the posts oldest first
+const forumKey = (id) => `fp:${String(id).padStart(8, "0")}`;
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100000;
 const MAX_FAILS = 5;
@@ -635,6 +647,7 @@ export class ChatRoom extends DurableObject {
         this.openRuns = new Map();
         this.editHits = new Map();
         this.submitHits = new Map();
+        this.forumHits = new Map();
     }
 
     async fetch(request) {
@@ -652,6 +665,10 @@ export class ChatRoom extends DurableObject {
             return this.bossPetEmoji();
         } else if (get && pathname === "/api/chat/zoo") {
             return this.zooPage(request);
+        } else if (get && pathname === "/api/chat/forum") {
+            return this.forumView(request, searchParams);
+        } else if (post && pathname === "/api/chat/forum") {
+            return this.forumAction(request);
         } else if (get && pathname === "/api/chat/summary") {
             return this.summary(request);
         } else if (get && pathname === "/api/chat/users") {
@@ -1953,6 +1970,88 @@ export class ChatRoom extends DurableObject {
         return json({ ok: true });
     }
 
+    // ---------- suggestions forum ----------
+
+    /** What the post list shows: no replies, a short preview and the vote counts. */
+    forumSummary(p, lower) {
+        return { id: p.id, title: p.title, body: p.body.slice(0, 160), by: p.by, time: p.time, status: p.status, replies: p.replies.length, up: p.up.length, down: p.down.length, mine: p.up.includes(lower) ? 1 : p.down.includes(lower) ? -1 : 0 };
+    }
+
+    async forumView(request, searchParams) {
+        const username = await this.sessionUser(request);
+        const lower = username ? username.toLowerCase() : "";
+        const id = Number(searchParams.get("id"));
+        if (id) {
+            const p = await this.ctx.storage.get(forumKey(id));
+            if (!p) return json({ error: "That suggestion is gone." }, 404);
+            return json({ post: { ...this.forumSummary(p, lower), body: p.body, replies: p.replies } });
+        }
+        const all = await this.ctx.storage.list({ prefix: "fp:" });
+        return json({ posts: [...all.values()].map((p) => this.forumSummary(p, lower)) });
+    }
+
+    async forumAction(request) {
+        const username = await this.sessionUser(request);
+        if (!username) return json({ error: "Log in first." }, 401);
+        const body = (await this.readBody(request)) || {};
+        const lower = username.toLowerCase();
+        const mod = MODERATORS.includes(roleOf(username));
+        const action = String(body.action ?? "");
+        const creating = action === "create";
+        const post = creating ? null : await this.ctx.storage.get(forumKey(Number(body.id)));
+        if (!creating && !post) return json({ error: "That suggestion is gone." }, 404);
+
+        if (creating || action === "reply") {
+            const title = String(body.title ?? "").trim().replace(/\s+/g, " ").slice(0, FORUM_TITLE);
+            const text = String(body.text ?? "").trim().slice(0, creating ? FORUM_BODY : FORUM_REPLY);
+            if (creating && title.length < 4) return json({ error: "Give your suggestion a title (at least 4 letters)." }, 400);
+            if (!text) return json({ error: "Write something first." }, 400);
+            if (!creating && post.replies.length >= FORUM_MAX_REPLIES) return json({ error: "This suggestion has reached its reply limit." }, 400);
+            const limited = this.rateCheck(username);
+            if (limited) return limited;
+            const user = await this.ctx.storage.get(`u:${lower}`);
+            const spam = this.contentCheck(username, creating ? `${title}\n${text}` : text, user);
+            if (spam) return spam;
+            if (creating && this.hitLimit(this.forumHits, lower, 60 * 60 * 1000, 3)) return json({ error: "You can post 3 suggestions an hour." }, 429);
+            this.recordSent(username, creating ? `${title}\n${text}` : text);
+
+            if (creating) {
+                const id = ((await this.ctx.storage.get("fpn")) || 0) + 1;
+                await this.ctx.storage.put({ fpn: id, [forumKey(id)]: { id, title, body: text, by: username, time: Date.now(), status: "open", up: [lower], down: [], replies: [] } });
+                // the forum stays bounded: the oldest posts fall off
+                const keys = [...(await this.ctx.storage.list({ prefix: "fp:" })).keys()];
+                if (keys.length > FORUM_MAX_POSTS) await this.ctx.storage.delete(keys.slice(0, keys.length - FORUM_MAX_POSTS));
+                return json({ ok: true, id });
+            }
+            post.replies.push({ id: (post.replies[post.replies.length - 1]?.id || 0) + 1, by: username, text, time: Date.now() });
+        } else if (action === "vote") {
+            if (this.hitLimit(this.reactHits, lower, 10 * 1000, REACT_PER_10S)) return json({ error: "You're going too fast." }, 429);
+            post.up = post.up.filter((n) => n !== lower);
+            post.down = post.down.filter((n) => n !== lower);
+            if (body.vote === 1) post.up.push(lower);
+            else if (body.vote === -1) post.down.push(lower);
+        } else if (action === "status") {
+            if (!mod) return json({ error: "Moderators only." }, 403);
+            if (!FORUM_STATUSES.includes(body.status)) return json({ error: "Unknown status." }, 400);
+            post.status = body.status;
+        } else if (action === "delete") {
+            if (body.reply) {
+                const reply = post.replies.find((r) => r.id === Number(body.reply));
+                if (!reply) return json({ error: "Reply not found." }, 404);
+                if (!mod && reply.by.toLowerCase() !== lower) return json({ error: "You can't delete that." }, 403);
+                post.replies = post.replies.filter((r) => r !== reply);
+            } else {
+                if (!mod && post.by.toLowerCase() !== lower) return json({ error: "You can't delete that." }, 403);
+                await this.ctx.storage.delete(forumKey(post.id));
+                return json({ ok: true });
+            }
+        } else {
+            return json({ error: "Unknown action." }, 400);
+        }
+        await this.ctx.storage.put(forumKey(post.id), post);
+        return json({ ok: true });
+    }
+
     // ---------- bot ----------
     async botMessage(key, content, extra = {}) {
         const messages = (await this.ctx.storage.get(`m:${key}`)) || [];
@@ -1977,23 +2076,33 @@ export class ChatRoom extends DurableObject {
         }
     }
 
-    /** Every level on the three lists, from the latest Time Machine snapshot (cached for 5 minutes). */
+    /** Every level on the three lists, read from the live list files (cached for 5 minutes). */
     async levelIndex() {
         if (this.levelCache.data && Date.now() - this.levelCache.time < 5 * 60 * 1000) return this.levelCache.data;
-        const tm = await this.fetchAsset("/data/_timemachine.json");
-        const days = tm ? Object.keys(tm).sort() : [];
-        const last = days.length ? tm[days[days.length - 1]] : null;
         const levels = [];
-        for (const [list, entries] of [["main", last?.list || []], ["aill", last?.aill || []]]) {
-            entries.forEach((e, i) => levels.push({ name: e.n, path: e.p, verifier: e.v, list, rank: i + 1 }));
+        for (const [list, file] of [["main", "_list"], ["aill", "_aill"], ["atpll", "_atpll"]]) {
+            const paths = (await this.fetchAsset(`/data/${file}.json`)) || [];
+            const files = await Promise.all(paths.map((path) => this.fetchAsset(`/data/${path}.json`)));
+            paths.forEach((path, i) => levels.push({ name: files[i]?.name || path, path, verifier: files[i]?.verifier, list, rank: i + 1 }));
         }
-        const atpll = (await this.fetchAsset("/data/_atpll.json")) || [];
-        for (let i = 0; i < atpll.length; i++) {
-            const level = await this.fetchAsset(`/data/${atpll[i]}.json`);
-            if (level) levels.push({ name: level.name, path: atpll[i], verifier: level.verifier, list: "atpll", rank: i + 1 });
-        }
-        this.levelCache = { time: Date.now(), data: levels };
+        if (levels.length) this.levelCache = { time: Date.now(), data: levels };
         return levels;
+    }
+
+    /** The extra lines /level shows: ID, makers, points, requirement and records. */
+    async levelDetails(found) {
+        const level = await this.fetchAsset(`/data/${found.path}.json`);
+        if (!level) return "";
+        const creators = level.creators?.length ? level.creators : [level.author];
+        const need = found.list === "main" && found.rank > 50 ? 100 : Number(level.percentToQualify) || 100;
+        const records = [...(level.records || [])].sort((a, b) => b.percent - a.percent);
+        const lines = [`ID: ${level.id}`, `Publisher: ${level.author}`, `Creators: ${creators.join(", ")}`, `Verifier: ${level.verifier}`];
+        if (found.list === "main") lines.push(found.rank > 75 ? "Legacy: worth 0 points" : `Points: ${score(found.rank, 100, level.percentToQualify)}`);
+        lines.push(`To qualify: ${need}%`, `Device: ${level.device}`);
+        const shown = records.slice(0, 5).map((r) => `${r.user} ${r.percent}%`).join(", ");
+        lines.push(records.length ? `Records (${records.length}): ${shown}${records.length > 5 ? ` +${records.length - 5} more` : ""}` : "Records: none yet");
+        if (level.verification) lines.push(`Video: ${level.verification}`);
+        return `\n${lines.join("\n")}`;
     }
 
     findLevel(levels, query) {
@@ -2130,7 +2239,7 @@ export class ChatRoom extends DurableObject {
             if (!found) return say(`I couldn't find a level called "${args.slice(0, 40)}".`);
             const where = { main: "the Main list", aill: "AILL", atpll: "ATPLL" }[found.list];
             return say({
-                text: `${found.name} is #${found.rank} on ${where}.`,
+                text: `${found.name} is #${found.rank} on ${where}.${name === "level" ? await this.levelDetails(found) : ""}`,
                 levelCard: { path: found.path, list: found.list, rank: found.rank, name: found.name },
             });
         }
