@@ -61,6 +61,8 @@ const MAX_BIO = 190;
 
 // suggestions forum: every suggestion is its own post with votes and replies
 const FORUM_MAX_POSTS = 200;
+// level files one request may read for the name index (Cloudflare allows about 50 reads in all)
+const LEVEL_READS = 40;
 const FORUM_MAX_REPLIES = 100;
 const FORUM_TITLE = 80;
 const FORUM_BODY = 1000;
@@ -68,6 +70,11 @@ const FORUM_REPLY = 300;
 const FORUM_STATUSES = ["open", "planned", "added", "declined"];
 // padded so that listing the keys gives the posts oldest first
 const forumKey = (id) => `fp:${String(id).padStart(8, "0")}`;
+
+// live connection
+const MAX_SOCKETS = 500;
+const MAX_SIGNAL_BYTES = 20 * 1024;
+const CALL_SIGNALS = ["offer", "answer", "ice", "hangup", "reject", "busy"];
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100000;
 const MAX_FAILS = 5;
@@ -653,6 +660,8 @@ export class ChatRoom extends DurableObject {
         this.editHits = new Map();
         this.submitHits = new Map();
         this.forumHits = new Map();
+        this.signalHits = new Map();
+        this.callHits = new Map();
     }
 
     async fetch(request) {
@@ -661,6 +670,9 @@ export class ChatRoom extends DurableObject {
         const get = request.method === "GET";
         const post = request.method === "POST";
 
+        if (get && pathname === "/api/chat/ws" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+            return this.openSocket();
+        }
         if (pathname === "/api/chat") {
             if (get) return this.getMessages(request, searchParams);
             if (post) return this.postMessage(request);
@@ -1010,6 +1022,7 @@ export class ChatRoom extends DurableObject {
 
     async bumpVersion(key) {
         await this.ctx.storage.put(`ver:${key}`, ((await this.ctx.storage.get(`ver:${key}`)) || 0) + 1);
+        await this.announceChange(key);
     }
 
     // ---------- anti-spam ----------
@@ -2009,6 +2022,97 @@ export class ChatRoom extends DurableObject {
         return json({ ok: true });
     }
 
+    // ---------- live connection: instant updates and call signalling ----------
+
+    /** One socket per open chat. It says who it is in its first message, never in the address. */
+    openSocket() {
+        if (this.ctx.getWebSockets().length >= MAX_SOCKETS) return json({ error: "The chat is full, try again shortly." }, 503);
+        const [client, server] = Object.values(new WebSocketPair());
+        this.ctx.acceptWebSocket(server);
+        return new Response(null, { status: 101, webSocket: client });
+    }
+
+    socketsOf(name) {
+        const lower = String(name).toLowerCase();
+        return (this.ctx.getWebSockets?.() || []).filter((ws) => ws.deserializeAttachment()?.user?.toLowerCase() === lower);
+    }
+
+    sendTo(ws, data) {
+        try {
+            ws.send(JSON.stringify(data));
+        } catch {}
+    }
+
+    /** Tells open chats that something changed, so they fetch it now instead of at the next poll. */
+    async announceChange(key) {
+        const sockets = this.ctx.getWebSockets?.() || [];
+        if (!sockets.length) return;
+        // direct messages and groups are only announced to the people in them
+        let only = null;
+        if (key.startsWith("dm:")) only = new Set(key.slice(3).split("|"));
+        else if (key.startsWith("g:")) only = new Set((await this.ctx.storage.get(`gm:${key.slice(2)}`))?.members || []);
+        for (const ws of sockets) {
+            const user = ws.deserializeAttachment()?.user?.toLowerCase();
+            if (user && (!only || only.has(user))) this.sendTo(ws, { type: "changed", key });
+        }
+    }
+
+    async webSocketMessage(ws, message) {
+        if (typeof message !== "string" || message.length > MAX_SIGNAL_BYTES) return ws.close(1009, "Too big");
+        if (message === "ping") return ws.send("pong");
+        let data;
+        try {
+            data = JSON.parse(message);
+        } catch {
+            return;
+        }
+        if (data?.type === "auth") {
+            const user = await this.sessionUser({ headers: new Headers({ authorization: `Bearer ${data.token}` }) });
+            if (!user) return ws.close(1008, "Log in first");
+            ws.serializeAttachment({ user, app: !!data.app });
+            return this.sendTo(ws, { type: "ready" });
+        }
+        const me = ws.deserializeAttachment()?.user;
+        if (me && data?.type === "call") await this.relayCall(ws, me, String(data.to || ""), data.signal);
+    }
+
+    webSocketClose() {}
+
+    webSocketError() {}
+
+    /** Passes call set-up messages between two people. The sound and video never come through here. */
+    async relayCall(ws, me, to, signal) {
+        const lower = me.toLowerCase();
+        if (!signal || !CALL_SIGNALS.includes(signal.kind) || typeof signal.callId !== "string" || signal.callId.length > 40) return;
+        if (this.hitLimit(this.signalHits, lower, 10 * 1000, 150)) return;
+        const fail = (error) => this.sendTo(ws, { type: "call", from: to, signal: { kind: "denied", callId: signal.callId, error } });
+        await this.loadMod();
+        const mod = this.modMap.get(lower);
+        if (mod?.banned) return ws.close(1008, "Banned");
+        // the same rules as a direct message: blocks and "friends only" apply to calls too
+        const target = await this.resolveTarget(me, { dm: to }, true);
+        if (target.error) return fail((await target.error.json()).error);
+        if (signal.kind === "offer") {
+            // a call connects the two devices directly (each can learn the other's IP address), so friends only
+            const friends = (await this.ctx.storage.get(`fr:${lower}`))?.friends || [];
+            if (!friends.includes(to.toLowerCase())) return fail("You can only call friends. Add them as a friend first.");
+            if (mod?.mutedUntil > Date.now() || (this.timeouts.get(lower) || 0) > Date.now()) return fail("You can't call while muted.");
+            if (this.hitLimit(this.callHits, lower, 60 * 1000, 6)) return fail("Too many calls. Wait a minute.");
+        }
+        // calling exists only in the app, so website tabs are never rung
+        const theirs = this.socketsOf(to).filter((other) => other.deserializeAttachment().app);
+        if (signal.kind === "offer" && !theirs.length) {
+            return this.sendTo(ws, { type: "call", from: to, signal: { kind: "unavailable", callId: signal.callId } });
+        }
+        for (const other of theirs) this.sendTo(other, { type: "call", from: me, signal });
+        // answered or declined here: my other tabs stop ringing
+        if (signal.kind === "answer" || signal.kind === "reject") {
+            for (const other of this.socketsOf(me)) {
+                if (other !== ws) this.sendTo(other, { type: "call", from: to, signal: { kind: "elsewhere", callId: signal.callId } });
+            }
+        }
+    }
+
     // ---------- suggestions forum ----------
 
     /** What the post list shows: no replies, a short preview and the vote counts. */
@@ -2102,6 +2206,7 @@ export class ChatRoom extends DurableObject {
         for (const name of extra.mentions || []) writes[`mn:${key}:${name.toLowerCase()}`] = nextId;
         await this.ctx.storage.put(writes);
         if (dropped.length) await this.purgeMessageAssets(dropped);
+        await this.announceChange(key);
         return nextId;
     }
 
@@ -2115,23 +2220,37 @@ export class ChatRoom extends DurableObject {
         }
     }
 
-    /** Every level on the three lists, read from the live list files (cached for 5 minutes). */
+    /**
+     * Every level on the three lists, in live order. One request may only read about 50 files, so the
+     * names are saved in storage and filled in a few dozen at a time (and re-read after a day).
+     */
     async levelIndex() {
         if (this.levelCache.data && Date.now() - this.levelCache.time < 5 * 60 * 1000) return this.levelCache.data;
-        const levels = [];
+        const lists = [];
         for (const [list, file] of [["main", "_list"], ["aill", "_aill"], ["atpll", "_atpll"]]) {
-            const paths = (await this.fetchAsset(`/data/${file}.json`)) || [];
-            const files = await Promise.all(paths.map((path) => this.fetchAsset(`/data/${path}.json`)));
-            paths.forEach((path, i) => levels.push({ name: files[i]?.name || path, path, verifier: files[i]?.verifier, list, rank: i + 1 }));
+            lists.push([list, (await this.fetchAsset(`/data/${file}.json`)) || []]);
         }
-        if (levels.length) this.levelCache = { time: Date.now(), data: levels };
+        const known = (await this.ctx.storage.get("levelnames")) || {};
+        const paths = [...new Set(lists.flatMap(([, p]) => p))];
+        const now = Date.now();
+        const old = paths.filter((p) => known[p] && now - known[p].at > DAY_MS);
+        const read = [...paths.filter((p) => !known[p]), ...old].slice(0, LEVEL_READS);
+        const files = await Promise.all(read.map((path) => this.fetchAsset(`/data/${path}.json`)));
+        read.forEach((path, i) => {
+            if (files[i]) known[path] = { name: files[i].name, verifier: files[i].verifier, at: now };
+        });
+        if (read.length) await this.ctx.storage.put("levelnames", known);
+        const levels = [];
+        for (const [list, entries] of lists) {
+            entries.forEach((path, i) => levels.push({ name: known[path]?.name || path, path, verifier: known[path]?.verifier, list, rank: i + 1 }));
+        }
+        // while names are still missing, the next command carries on filling them in
+        if (levels.length && paths.every((p) => known[p])) this.levelCache = { time: now, data: levels };
         return levels;
     }
 
     /** The extra lines /level shows: ID, makers, points, requirement and records. */
-    async levelDetails(found) {
-        const level = await this.fetchAsset(`/data/${found.path}.json`);
-        if (!level) return "";
+    levelDetails(found, level) {
         const creators = level.creators?.length ? level.creators : [level.author];
         const need = found.list === "main" && found.rank > 50 ? 100 : Number(level.percentToQualify) || 100;
         const records = [...(level.records || [])].sort((a, b) => b.percent - a.percent);
@@ -2149,6 +2268,7 @@ export class ChatRoom extends DurableObject {
         if (!q) return null;
         return (
             levels.find((l) => l.name.toLowerCase() === q) ||
+            levels.find((l) => l.path.toLowerCase().replace(/[^a-z0-9]/g, "") === q.replace(/[^a-z0-9]/g, "")) ||
             levels.find((l) => l.name.toLowerCase().startsWith(q)) ||
             levels.find((l) => l.name.toLowerCase().includes(q)) ||
             null
@@ -2276,9 +2396,11 @@ export class ChatRoom extends DurableObject {
             const levels = await this.levelIndex();
             const found = this.findLevel(levels, args);
             if (!found) return say(`I couldn't find a level called "${args.slice(0, 40)}".`);
+            const file = await this.fetchAsset(`/data/${found.path}.json`);
+            if (file?.name) found.name = file.name;
             const where = { main: "the Main list", aill: "AILL", atpll: "ATPLL" }[found.list];
             return say({
-                text: `${found.name} is #${found.rank} on ${where}.${name === "level" ? await this.levelDetails(found) : ""}`,
+                text: `${found.name} is #${found.rank} on ${where}.${name === "level" && file ? this.levelDetails(found, file) : ""}`,
                 levelCard: { path: found.path, list: found.list, rank: found.rank, name: found.name },
             });
         }
@@ -5125,6 +5247,7 @@ export class ChatRoom extends DurableObject {
         }
         await this.ctx.storage.put(writes);
         if (dropped.length) await this.purgeMessageAssets(dropped);
+        await this.announceChange(key);
 
         const events = { msg: 1 };
         if (extra.gif || extra.sticker) events.gif = 1;
