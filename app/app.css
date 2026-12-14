@@ -1,0 +1,98 @@
+/* a101 Chat as an app: the chat fills the whole screen, phones included */
+html,
+body {
+    height: 100%;
+    overflow: hidden;
+    background-color: #313338;
+}
+body {
+    height: 100dvh;
+}
+.page-chat {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.page-chat .dc-backdrop {
+    display: none;
+}
+/* Ctrl+K quick switcher */
+.page-chat .dc-switcher {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 12vh 1rem 1rem;
+    background: rgba(0, 0, 0, 0.55);
+}
+.page-chat .dc-switcher-box {
+    width: min(26rem, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.75rem;
+    border-radius: 0.6rem;
+    background-color: #2b2d31;
+    color: #dbdee1;
+}
+.page-chat .dc-switcher-box input {
+    padding: 0.6rem;
+    border: none;
+    border-radius: 0.3rem;
+    background-color: #1e1f22;
+    color: #dbdee1;
+    font: inherit;
+}
+.page-chat .dc-switcher-box button {
+    padding: 0.35rem 0.6rem;
+    border: none;
+    border-radius: 0.3rem;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.page-chat .dc-switcher-box button:hover,
+.page-chat .dc-switcher-box button.active {
+    background-color: #5865f2;
+    color: #fff;
+}
+/* the site's blue top bar style doesn't belong inside the app */
+.page-chat header.dc-header {
+    height: 3rem;
+    background-color: #313338;
+}
+
+@media screen and (max-width: 700px) {
+    /* the sidebar (channels, shop, profile) slides over the chat from the Menu button */
+    .page-chat .dc {
+        position: relative;
+    }
+    .page-chat .dc.drawer .dc-side {
+        display: flex;
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: min(17rem, 85vw);
+        z-index: 20;
+    }
+    .page-chat .dc.drawer .dc-backdrop {
+        display: block;
+        position: absolute;
+        inset: 0;
+        z-index: 19;
+        background: rgba(0, 0, 0, 0.55);
+    }
+    /* the character counter would squeeze the message box off a narrow screen */
+    .page-chat .dc-composer input.dc-text {
+        padding-right: 0.4rem;
+    }
+    .page-chat .dc-count {
+        display: none;
+    }
+    /* 16px stops phones zooming in when a text box is tapped */
+    .page-chat input,
+    .page-chat textarea,
+    .page-chat select {
+        font-size: 16px;
+    }
+}

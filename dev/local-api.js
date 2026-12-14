@@ -70,10 +70,13 @@ async function createStorage() {
 }
 
 async function install() {
-    const source = (await (await fetch("/worker/index.js", { cache: "no-store" })).text()).replace(
-        'import { DurableObject } from "cloudflare:workers";',
-        "class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }",
-    );
+    const source = (await (await fetch("/worker/index.js", { cache: "no-store" })).text())
+        .replace(
+            'import { DurableObject } from "cloudflare:workers";',
+            "class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }",
+        )
+        // a blob module can't resolve relative imports, so spell the address out
+        .replace('from "../js/score.js"', `from "${location.origin}/js/score.js"`);
     const worker = await import(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
 
     const storage = await createStorage();

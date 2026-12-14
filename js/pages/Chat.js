@@ -1,5 +1,7 @@
 import { store } from "../main.js";
 import Forum from "../components/Forum.js";
+import Call from "../components/Call.js";
+import Settings from "../components/Settings.js";
 
 const API = "/api/chat";
 const AUTH = "/api/auth";
@@ -113,15 +115,26 @@ const UNICODE_EMOJI = {
 };
 const ZOO_EMOJI_RE = /^(rarity_|item_|common_|uncommon_|rare_|epic_|legend_|gem_|crystal_)/;
 const EMOJI_CATS = [
-    { id: "custom", icon: "⭐", label: "Server emoji" },
-    { id: "zoo", icon: "🦁", label: "a101 zoo" },
-    { id: "smileys", icon: "😀", label: "Smileys" },
-    { id: "people", icon: "👋", label: "People and gestures" },
-    { id: "hearts", icon: "❤️", label: "Hearts and symbols" },
-    { id: "animals", icon: "🐶", label: "Animals and nature" },
-    { id: "food", icon: "🍕", label: "Food and drink" },
-    { id: "play", icon: "🎮", label: "Games and objects" },
+    { id: "custom", icon: "⭐", art: '<svg viewBox="0 0 24 24"><path fill="#ffc93c" d="M12 2.6l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3-5.6-3-5.6 3 1.1-6.3L2.9 9.3l6.3-.9z"/><circle cx="12" cy="12.2" r="2.3" fill="#fff"/></svg>', label: "Server emoji" },
+    { id: "zoo", icon: "🦁", art: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#e8933a"/><circle cx="12" cy="13" r="6.5" fill="#ffd27d"/><circle cx="9.6" cy="11.6" r="1.1" fill="#2b2d31"/><circle cx="14.4" cy="11.6" r="1.1" fill="#2b2d31"/><path fill="#2b2d31" d="M10.4 14h3.2L12 16z"/></svg>', label: "a101 zoo" },
+    { id: "smileys", icon: "😀", art: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#67bed9"/><circle cx="8.6" cy="9.6" r="1.6" fill="#fff"/><circle cx="15.4" cy="9.6" r="1.6" fill="#fff"/><path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" d="M7.4 14.2c1.2 2 2.8 3 4.6 3s3.4-1 4.6-3"/></svg>', label: "Smileys" },
+    { id: "people", icon: "👋", art: '<svg viewBox="0 0 24 24"><circle cx="9" cy="7.5" r="3.8" fill="#5865f2"/><path fill="#5865f2" d="M2 20c0-4.4 3.1-7 7-7s7 2.6 7 7z"/><circle cx="17" cy="9" r="3" fill="#67bed9"/><path fill="#67bed9" d="M14.4 13.6c.8-.5 1.7-.8 2.6-.8 3 0 5 2.1 5 5.4h-4.5c-.4-2-1.5-3.500-3.100-4.600z"/></svg>', label: "People and gestures" },
+    { id: "hearts", icon: "❤️", art: '<svg viewBox="0 0 24 24"><path fill="#f23f6b" d="M12 21S2.5 15.4 2.5 8.6C2.5 5.5 4.8 3.4 7.5 3.4c1.9 0 3.600 1 4.5 2.6.9-1.6 2.6-2.6 4.5-2.6 2.7 0 5 2.1 5 5.2C21.5 15.4 12 21 12 21z"/><path fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" d="M5.8 9c0-1.6 1-2.8 2.5-2.8"/></svg>', label: "Hearts and symbols" },
+    { id: "animals", icon: "🐶", art: '<svg viewBox="0 0 24 24"><g fill="#c98a5a"><ellipse cx="5.2" cy="10.4" rx="2.3" ry="2.9"/><ellipse cx="9.3" cy="6" rx="2.3" ry="3"/><ellipse cx="14.7" cy="6" rx="2.3" ry="3"/><ellipse cx="18.8" cy="10.4" rx="2.3" ry="2.9"/><path d="M12 11c3.3 0 6.3 3.400 6.3 6.4 0 2.2-1.700 3.1-3.3 3.1-1.3 0-1.900-.7-3-.7s-1.700.7-3 .7c-1.6 0-3.3-.9-3.3-3.1 0-3 3-6.4 6.3-6.400z"/></g></svg>', label: "Animals and nature" },
+    { id: "food", icon: "🍕", art: '<svg viewBox="0 0 24 24"><path fill="#ffc93c" d="M12 21.500L3.6 6.8C6 5 8.9 4 12 4s6 1 8.4 2.8z"/><path fill="#d98c3b" d="M3.6 6.8L2.5 4.9C5.200 2.9 8.500 1.800 12 1.800s6.8 1.100 9.5 3.100l-1.1 1.9C18 5 15.1 4 12 4S6 5 3.600 6.8z"/><g fill="#da373c"><circle cx="9.300" cy="8.2" r="1.700"/><circle cx="14.8" cy="8.800" r="1.700"/><circle cx="11.7" cy="13.600" r="1.700"/></g></svg>', label: "Food and drink" },
+    { id: "play", icon: "🎮", art: '<svg viewBox="0 0 24 24"><path fill="#23a559" d="M7 6h10c3.3 0 5.5 4 5.5 8.300 0 2.500-1 3.900-2.600 3.900-1.900 0-2.600-2.700-4.6-2.700H8.700c-2 0-2.700 2.700-4.600 2.700-1.6 0-2.600-1.400-2.600-3.9C1.500 10 3.700 6 7 6z"/><path fill="#fff" d="M6.700 8.700h1.800v1.800h1.800v1.800H8.5v1.800H6.7v-1.8H4.9v-1.8h1.800z"/><circle cx="16" cy="9.800" r="1.300" fill="#fff"/><circle cx="18.4" cy="12.300" r="1.300" fill="#fff"/></svg>', label: "Games and objects" },
 ];
+
+// the app is the chat on its own, without the zoo or anything to do with orbs for now
+const APP = !!window.A101_APP;
+const APP_HIDDEN_CHANNELS = ["zoo", "casino"];
+const hiddenInApp = (command) => APP && (ZOO_COMMANDS.includes(command) || CASINO_COMMANDS.includes(command) || command === "orbs" || command === "giveaway");
+if (APP) {
+    for (const cat of CATEGORIES) cat.channels = cat.channels.filter((c) => !APP_HIDDEN_CHANNELS.includes(c.id));
+    CHANNELS.splice(0, CHANNELS.length, ...CATEGORIES.flatMap((c) => c.channels));
+    BOT_MEMBERS.splice(0, BOT_MEMBERS.length, ...BOT_MEMBERS.filter((b) => b.name === "a101 Bot"));
+    EMOJI_CATS.splice(EMOJI_CATS.findIndex((c) => c.id === "zoo"), 1);
+}
 
 const formatSize = (bytes) => `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
@@ -218,11 +231,12 @@ const Avatar = {
 };
 
 export default {
-    components: { Avatar, Forum },
+    components: { Avatar, Forum, Call, Settings },
     template: `
-        <main class="page-chat">
-            <div class="dc">
-                <aside class="dc-side">
+        <main class="page-chat" :style="{ '--dc-text-size': textSize + 'px' }">
+            <div class="dc" :class="{ drawer }">
+                <div v-if="drawer" class="dc-backdrop" @click="drawer = false"></div>
+                <aside class="dc-side" @click="$event.target.closest('.dc-channel') && (drawer = false)">
                     <div class="dc-server">
                         <span>a101 List Reborn</span>
                         <span class="dc-chevron">&#9662;</span>
@@ -238,22 +252,26 @@ export default {
                                 <span class="dc-hash">&#128140;</span>
                                 <span class="dc-channel-name">Invite friends</span>
                             </button>
+                            <button type="button" class="dc-channel" @click="openCodes">
+                                <span class="dc-hash">&#9889;</span>
+                                <span class="dc-channel-name">{{ role === 'a101' ? 'Nitro codes' : 'Redeem code' }}</span>
+                            </button>
                             <button v-if="isMod" type="button" class="dc-channel" @click="openMod">
                                 <span class="dc-hash">&#128737;&#65039;</span>
                                 <span class="dc-channel-name">Moderation</span>
                                 <span v-if="modData && modData.reports.length" class="dc-badge">{{ modData.reports.length }}</span>
                             </button>
-                            <button type="button" class="dc-channel" @click="openTasks">
+                            <button v-if="!app" type="button" class="dc-channel" @click="openTasks">
                                 <span class="dc-hash">&#128203;</span>
                                 <span class="dc-channel-name">Orb Tasks</span>
                                 <span v-if="claimable" class="dc-badge">{{ claimable }}</span>
                             </button>
-                            <button type="button" class="dc-channel" @click="openShop()">
+                            <button v-if="!app" type="button" class="dc-channel" @click="openShop()">
                                 <span class="dc-hash">&#128722;</span>
                                 <span class="dc-channel-name">Orb Shop</span>
                                 <span v-if="me && me.nitro" class="dc-nitro-tag">&#9889;</span>
                             </button>
-                            <button type="button" class="dc-channel" @click="openBoard">
+                            <button v-if="!app" type="button" class="dc-channel" @click="openBoard">
                                 <span class="dc-hash">&#127942;</span>
                                 <span class="dc-channel-name">Orb Leaderboard</span>
                             </button>
@@ -313,7 +331,7 @@ export default {
                                 <Avatar class="dc-avatar-sm" :name="username" :src="avatarSrc(username)" :frame="frameOf(username)"><span class="dc-status" :class="myStatus"></span></Avatar>
                                 <div class="dc-user-info">
                                     <div class="dc-user-name">{{ username }}</div>
-                                    <div class="dc-user-sub" :class="{ pop: orbPop }" :title="statusLabel(myStatus)">{{ me.statusText || shortStatus[myStatus] }} &middot; &#128302; {{ me.orbs || 0 }}<b v-if="orbPop"> +{{ orbGain }}</b></div>
+                                    <div class="dc-user-sub" :class="{ pop: orbPop }" :title="statusLabel(myStatus)">{{ me.statusText || shortStatus[myStatus] }}<template v-if="!app"> &middot; &#128302; {{ me.orbs || 0 }}<b v-if="orbPop"> +{{ orbGain }}</b></template></div>
                                 </div>
                             </button>
                             <div class="dc-status-wrap">
@@ -325,9 +343,8 @@ export default {
                                     </button>
                                 </div>
                             </div>
-                            <button class="dc-icon-btn" type="button" :title="notifyOn ? 'Desktop notifications are on' : 'Turn on desktop notifications'" @click="toggleNotify"><span :class="{ dim: !notifyOn }">&#128172;</span></button>
-                            <button class="dc-icon-btn" type="button" :title="muted ? 'Unmute ping sound' : 'Mute ping sound'" @click="toggleMute">{{ muted ? '&#x1F515;' : '&#x1F514;' }}</button>
-                            <button class="dc-icon-btn" type="button" title="Log out" @click="logout">&#x23FB;</button>
+                            <button class="dc-icon-btn" type="button" title="Settings" @click="settingsOpen = true">&#9881;&#65039;</button>
+                            <button class="dc-icon-btn" type="button" title="Log out" @click="confirmLogout = true">&#x23FB;</button>
                         </template>
                         <template v-else>
                             <div class="dc-avatar dc-avatar-sm dc-avatar-guest">?</div>
@@ -339,6 +356,7 @@ export default {
                     </div>
                 </aside>
                 <section class="dc-main">
+                    <Call v-if="app" ref="call" :send="sendSignal" :room="sendRoom" :me="username || ''" :avatar-of="avatarSrc" :hue-of="hueOf" @ring="onRing" @people="ensureProfiles"></Call>
                     <header v-show="view === 'chat'" class="dc-header">
                         <template v-if="groupId && group">
                             <div class="dc-avatar dc-avatar-xs dc-group-icon">{{ group.members.length }}</div>
@@ -346,6 +364,8 @@ export default {
                             <span class="dc-divider"></span>
                             <span class="dc-topic">{{ group.members.length }} members</span>
                             <span class="dc-header-actions">
+                                <button v-if="app" type="button" :class="{ live: (group.call || []).length }" :title="(group.call || []).length ? 'In the call: ' + group.call.join(', ') : 'Start a voice call'" @click="$refs.call.join(groupId, groupLabel(group), false)">&#128222; {{ (group.call || []).length ? 'Join (' + group.call.length + ')' : 'Call' }}</button>
+                                <button v-if="app" type="button" title="Join with your camera on" @click="$refs.call.join(groupId, groupLabel(group), true)">&#127909; Video</button>
                                 <button v-if="group.owner === username" type="button" @click="openNewDm('add')">Add people</button>
                                 <button v-if="group.owner === username" type="button" @click="renameGroup">Rename</button>
                                 <button type="button" class="danger" @click="leaveGroup">Leave</button>
@@ -356,6 +376,10 @@ export default {
                             <span class="dc-header-name">{{ dm }}</span>
                             <span class="dc-divider"></span>
                             <span class="dc-topic">{{ statusLabel(statusOf(dm)) }}</span>
+                            <span v-if="app" class="dc-header-actions">
+                                <button type="button" title="Voice call" @click="$refs.call.start(dm, false)">&#128222; Call</button>
+                                <button type="button" title="Video call" @click="$refs.call.start(dm, true)">&#127909; Video</button>
+                            </span>
                         </template>
                         <template v-else>
                             <span class="dc-hash">{{ current.icon || '#' }}</span>
@@ -381,7 +405,8 @@ export default {
                             <p v-else-if="searchQ.trim().length < 2" class="dc-members-empty">Type at least 2 letters.</p>
                         </div>
                     </div>
-                    <div v-show="view === 'chat' || view === 'forum'" class="dc-mobile-channels">
+                    <div v-show="app || view === 'chat' || view === 'forum'" class="dc-mobile-channels">
+                        <button v-if="app" type="button" @click="drawer = true">&#9776; Menu</button>
                         <button
                             v-for="ch in allChannels"
                             :key="ch.id"
@@ -488,7 +513,7 @@ export default {
                                     </template>
                                 </div>
                                 <p v-if="offline" class="dc-notice">Chat is offline right now. Retrying...</p>
-                                <div v-for="m in grouped" :key="m.id" class="dc-msg" :id="'msg-' + m.id" :class="[{ cont: m.cont, mine: m.name === username, mentioned: mentionsMe(m), flash: flashId === m.id, botmsg: m.bot, blocked: m.hidden }, bubbleClass(m.name)]" :style="bubbleStyle(m.name)">
+                                <div v-for="m in grouped" v-show="!(app && m.giveaway)" :key="m.id" class="dc-msg" :id="'msg-' + m.id" :class="[{ cont: m.cont, mine: m.name === username, mentioned: mentionsMe(m), flash: flashId === m.id, botmsg: m.bot, blocked: m.hidden }, bubbleClass(m.name)]" :style="bubbleStyle(m.name)">
                                     <div class="dc-msg-tools" v-if="username">
                                         <button type="button" title="Reply" @click.stop="startReply(m)">&#8617;</button>
                                         <button v-if="canEdit(m)" type="button" title="Edit message" @click.stop="startEdit2(m)">&#9998;</button>
@@ -657,7 +682,7 @@ export default {
                             <div v-if="typingNames.length" class="dc-typing"><span class="dc-dots"><i></i><i></i><i></i></span> {{ typingText }}</div>
                             <div v-if="username && picker && canPost" class="dc-picker">
                                 <div class="dc-picker-tabs">
-                                    <button type="button" :class="{ active: picker === 'fav' }" @click="picker = 'fav'; pickerSearch = ''">&#11088; Favourites</button>
+                                    <button type="button" :class="{ active: picker === 'fav' }" @click="picker = 'fav'; pickerSearch = ''"><span class="dc-cat-art small" v-html="emojiCats[0].art"></span> Favourites</button>
                                     <button type="button" :class="{ active: picker === 'gif' }" @click="picker = 'gif'; pickerSearch = ''">GIFs</button>
                                     <button type="button" :class="{ active: picker === 'sticker' }" @click="picker = 'sticker'; pickerSearch = ''">Stickers</button>
                                     <button type="button" :class="{ active: picker === 'emoji' }" @click="picker = 'emoji'; pickerSearch = ''">Emoji</button>
@@ -686,7 +711,7 @@ export default {
                                 </div>
                                 <div v-else class="dc-picker-grid emojis">
                                     <div class="dc-emoji-cats">
-                                        <button v-for="c in emojiCats" :key="c.id" type="button" :class="{ active: emojiCat === c.id && !pickerSearch.trim() }" :title="c.label" @click="emojiCat = c.id; pickerSearch = ''">{{ c.icon }}</button>
+                                        <button v-for="c in emojiCats" :key="c.id" type="button" :class="{ active: emojiCat === c.id && !pickerSearch.trim() }" :title="c.label" :aria-label="c.label" @click="emojiCat = c.id; pickerSearch = ''"><span class="dc-cat-art" v-html="c.art"></span></button>
                                     </div>
                                     <template v-if="emojiCat !== 'custom' && emojiCat !== 'zoo' && !pickerSearch.trim()">
                                         <button v-for="ch in unicodeList" :key="ch" type="button" class="dc-emoji-btn dc-uni" @click="insertUnicode(ch)">{{ ch }}</button>
@@ -804,11 +829,11 @@ export default {
                         <div v-if="titleOf(card.username)" class="dc-card-title">{{ titleOf(card.username) }}</div>
                         <div v-if="(card.badges || []).length || shopBadge(card.username)" class="dc-badges">
                             <span v-if="shopBadge(card.username)" class="dc-badge-pill" title="Bought in the Orb Shop"><i>{{ shopBadge(card.username).style.icon }}</i>{{ shopBadge(card.username).name }}</span>
-                            <span v-for="b in card.badges" :key="b" class="dc-badge-pill" :title="badgeInfo(b).desc"><i>{{ badgeInfo(b).icon }}</i>{{ badgeInfo(b).label }}</span>
+                            <span v-for="b in (card.badges || []).filter((x) => !(app && x.startsWith('orb')))" :key="b" class="dc-badge-pill" :title="badgeInfo(b).desc"><i>{{ badgeInfo(b).icon }}</i>{{ badgeInfo(b).label }}</span>
                         </div>
                         <p v-if="card.statusText" class="dc-card-status">{{ card.statusText }}</p>
                         <div class="dc-stats">
-                            <div><b>&#128302; {{ card.orbs || 0 }}</b><small>Orbs</small></div>
+                            <div v-if="!app"><b>&#128302; {{ card.orbs || 0 }}</b><small>Orbs</small></div>
                             <div><b>&#128172; {{ card.msgCount || 0 }}</b><small>Messages</small></div>
                             <div><b>&#129309; {{ card.friends || 0 }}</b><small>Friends</small></div>
                         </div>
@@ -825,7 +850,7 @@ export default {
                                 <button v-else type="button" class="dc-btn ghost" @click="removeFriend(card.username)">Remove Friend</button>
                             </template>
                             <button v-if="username && card.username.toLowerCase() === username.toLowerCase()" type="button" class="dc-btn" @click="startEdit">Edit Profile</button>
-                            <button v-if="username && card.username.toLowerCase() !== username.toLowerCase()" type="button" class="dc-btn alt" @click="giftOrbs(card.username)">&#127873; Gift orbs</button>
+                            <button v-if="!app && username && card.username.toLowerCase() !== username.toLowerCase()" type="button" class="dc-btn alt" @click="giftOrbs(card.username)">&#127873; Gift orbs</button>
                             <button v-if="username && card.username.toLowerCase() !== username.toLowerCase()" type="button" class="dc-btn ghost" @click="toggleBlock(card.username)">{{ isBlocked(card.username) ? 'Unblock' : 'Block' }}</button>
                             <button v-if="role === 'a101' && username && card.username.toLowerCase() !== username.toLowerCase()" type="button" class="dc-btn nitro" @click="giftNitro(card.username)">&#9889; Gift Nitro</button>
                             <select v-if="canModerate(card)" class="dc-mod-select" v-model="modPick" @change="modFromCard">
@@ -856,7 +881,7 @@ export default {
                             <input ref="avatarFile" type="file" accept="image/*" hidden @change="onAvatarFile">
                         </div>
                     </div>
-                    <p class="dc-hint">{{ me && me.nitro ? 'Nitro: animated GIF or WebP pictures up to 1.5 MB keep their animation.' : 'A GIF becomes a still picture. Animated pictures need Nitro (see the Orb Shop).' }}</p>
+                    <p class="dc-hint">{{ me && me.nitro ? 'Nitro: animated GIF or WebP pictures up to 1.5 MB keep their animation.' : 'A GIF becomes a still picture. Animated pictures need Nitro' + (app ? '.' : ' (see the Orb Shop).') }}</p>
                     <label>BANNER COLOR
                         <span class="dc-swatches">
                             <button v-for="(c, i) in banners" :key="c" type="button" class="dc-swatch" :class="{ active: draft.banner === i }" :style="{ background: c }" @click="draft.banner = i"></button>
@@ -877,7 +902,7 @@ export default {
                             </label>
                             <p class="dc-hint">Nitro Plus: upload a JPEG, PNG, WebP or GIF (up to 1.9 MB) and pick how tall it is.</p>
                         </template>
-                        <p v-else class="dc-hint">&#128081; Nitro Plus lets you upload your own banner (GIFs too) and set its height. See the Orb Shop.</p>
+                        <p v-else-if="!app" class="dc-hint">&#128081; Nitro Plus lets you upload your own banner (GIFs too) and set its height. See the Orb Shop.</p>
                     </div>
                     <label>PRONOUNS
                         <input type="text" v-model="draft.pronouns" maxlength="20" placeholder="e.g. they/them">
@@ -925,7 +950,7 @@ export default {
             <div v-if="inviteOpen" class="dc-modal" @click.self="inviteOpen = false">
                 <div class="dc-card dc-edit">
                     <h3>&#128140; Invite friends</h3>
-                    <p class="dc-hint">Share your link. When someone signs up with it and sends {{ 5 }} messages, you get <b>&#128302; 10 orbs</b> (up to 20 invites).</p>
+                    <p class="dc-hint">Share your link.<template v-if="!app"> When someone signs up with it and sends {{ 5 }} messages, you get <b>&#128302; 10 orbs</b> (up to 20 invites).</template></p>
                     <input class="dc-dm-search" type="text" readonly :value="inviteLink" @focus="$event.target.select()">
                     <p class="dc-hint">People you have invited: <b>{{ (me && me.invited) || 0 }}</b></p>
                     <div class="dc-card-actions">
@@ -1154,6 +1179,34 @@ export default {
                 </div>
             </div>
 
+            <div v-if="codesOpen" class="dc-modal" @click.self="codesOpen = false">
+                <div class="dc-card dc-edit dc-codes">
+                    <h3>&#9889; {{ role === 'a101' ? 'Nitro codes' : 'Redeem a code' }}</h3>
+                    <p class="dc-hint">Enter a Nitro code.</p>
+                    <form class="dc-codes-row" @submit.prevent="redeemCode">
+                        <input type="text" v-model="codeInput" maxlength="30" placeholder="A101-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" aria-label="Nitro code">
+                        <button type="submit" class="dc-btn" :disabled="busy || !codeInput.trim()">Redeem</button>
+                    </form>
+                    <p v-if="codeMessage" class="dc-codes-ok">{{ codeMessage }}</p>
+                    <p v-if="error" class="dc-codes-error">{{ error }}</p>
+                    <template v-if="role === 'a101'">
+                        <div class="dc-card-section">CREATE CODES</div>
+                        <div class="dc-codes-row">
+                            <select v-model="codeTier" aria-label="Kind"><option value="nitro">Nitro</option><option value="plus">Nitro Plus</option></select>
+                            <select v-model.number="codeDays" aria-label="Length"><option :value="30">30 days</option><option :value="90">90 days</option><option :value="365">1 year</option></select>
+                            <input type="number" v-model.number="codeCount" min="1" max="20" aria-label="How many">
+                            <button type="button" class="dc-btn" :disabled="busy" @click="makeCodes">Create</button>
+                        </div>
+                        <template v-if="newCodes.length">
+                            <textarea readonly :rows="Math.min(newCodes.length, 6)" :value="newCodes.join('\\n')" aria-label="New codes" @focus="$event.target.select()"></textarea>
+                            <p class="dc-hint">Copy these now: they are shown only once.</p>
+                        </template>
+                        <p v-for="(c, i) in codeList" :key="i" class="dc-hint">...{{ c.hint }} &middot; {{ c.tier === 'plus' ? 'Nitro Plus' : 'Nitro' }} {{ c.days }} days &middot; {{ c.usedBy ? 'used by ' + c.usedBy : 'not used yet' }}</p>
+                    </template>
+                    <div class="dc-card-actions"><button type="button" class="dc-btn ghost" @click="codesOpen = false">Close</button></div>
+                </div>
+            </div>
+
             <div v-if="board" class="dc-modal" @click.self="board = null">
                 <div class="dc-card dc-edit">
                     <h3>&#127942; Orb Leaderboard</h3>
@@ -1172,11 +1225,33 @@ export default {
                     <div class="dc-card-actions"><button type="button" class="dc-btn ghost" @click="board = null">Close</button></div>
                 </div>
             </div>
+            <div v-if="switcher" class="dc-switcher" @click.self="switcher = false">
+                <div class="dc-switcher-box">
+                    <input ref="switchInput" type="text" v-model="switchQuery" placeholder="Jump to a channel or person" aria-label="Jump to a channel or person" @input="switchIndex = 0" @keydown="switchKey">
+                    <button v-for="(item, i) in switchList" :key="item.label" type="button" :class="{ active: i === switchIndex }" @click="switchTo(item)">{{ item.label }}</button>
+                    <p v-if="!switchList.length">Nothing found.</p>
+                </div>
+            </div>
+            <Settings v-if="settingsOpen" :app="app" :username="username || ''" :me="me" :avatar="username ? avatarSrc(username) : ''" :hue="hueOf(username || '?')" :notify-on="notifyOn" :sound-muted="muted" :text-size="textSize"
+                @close="settingsOpen = false" @edit-profile="settingsOpen = false; startEdit()" @logout="confirmLogout = true" @codes="settingsOpen = false; openCodes()" @toggle-notify="toggleNotify" @toggle-sound="toggleMute" @text-size="setTextSize"></Settings>
+
+            <div v-if="confirmLogout" class="dc-modal dc-confirm" @click.self="confirmLogout = false">
+                <div class="dc-card dc-edit" role="alertdialog" aria-label="Log out">
+                    <h3>Log out</h3>
+                    <p>Are you sure you want to log out?</p>
+                    <div class="dc-card-actions">
+                        <button type="button" class="dc-btn ghost" @click="confirmLogout = false">Cancel</button>
+                        <button type="button" class="dc-btn danger" @click="confirmLogout = false; settingsOpen = false; logout()">Log out</button>
+                    </div>
+                </div>
+            </div>
         </main>
     `,
     data() {
         const saved = load(CHANNEL_KEY);
         return {
+            app: APP,
+            drawer: false,
             categories: CATEGORIES,
             banners: BANNERS,
             statusOptions: STATUS_MENU,
@@ -1236,6 +1311,17 @@ export default {
             groupName: "",
             board: null,
             shopOpen: false,
+            settingsOpen: false,
+            confirmLogout: false,
+            textSize: Number(load("a101lr-chat-textsize")) || 15,
+            codesOpen: false,
+            codeInput: "",
+            codeMessage: "",
+            codeTier: "nitro",
+            codeDays: 30,
+            codeCount: 1,
+            newCodes: [],
+            codeList: [],
             shopTab: "nitro",
             shopTabs: [
                 { id: "nitro", label: "\u26A1 Nitro" },
@@ -1263,7 +1349,10 @@ export default {
             inviteOpen: false,
             inviteCopied: false,
             submitKind: "sticker",
-            notifyOn: load("a101lr-chat-notify") === "1",
+            notifyOn: APP ? load("a101lr-chat-notify") !== "0" : load("a101lr-chat-notify") === "1",
+            switcher: false,
+            switchQuery: "",
+            switchIndex: 0,
             typingNames: [],
             lastTyping: 0,
             replyTo: null,
@@ -1311,6 +1400,15 @@ export default {
     },
     computed: {
         allChannels: () => CHANNELS,
+        switchList() {
+            const items = [
+                ...CHANNELS.map((c) => ({ label: `${c.icon || "#"} ${c.id}`, channel: c.id })),
+                ...(this.username ? (this.dmList || []).map((d) => ({ label: `@ ${d.user}`, dm: d.user })) : []),
+                ...(this.username ? (this.groups || []).map((g) => ({ label: `\u{1F465} ${this.groupLabel(g)}`, group: g.id })) : []),
+            ];
+            const q = this.switchQuery.trim().toLowerCase();
+            return items.filter((item) => item.label.toLowerCase().includes(q)).slice(0, 12);
+        },
         username() {
             return this.me?.username || "";
         },
@@ -1503,16 +1601,39 @@ export default {
         this.timer = setInterval(this.poll, POLL_MS);
         this.$refs.box.addEventListener("scroll", this.onScroll);
         document.addEventListener("click", this.closePops);
+        if (APP) {
+            window.addEventListener("keydown", this.onShortcut);
+            if (this.notifyOn && window.Notification && Notification.permission === "default") Notification.requestPermission();
+        }
+        this.connectLive();
+        this.keepSession();
+        this.keepAlive = setInterval(() => this.socket?.readyState === 1 && this.socket.send("ping"), 30000);
     },
     watch: {
         totalUnread(n) {
             document.title = `${n ? `(${n}) ` : ""}${this.baseTitle || "a101 List Reborn"}`;
+        },
+        // logging in or out: the live connection belongs to the account, so start it again
+        token(value) {
+            if (APP) window.chrome?.webview?.postMessage(`session=${value}`);
+            const old = this.socket;
+            this.socket = null;
+            old?.close();
+            this.connectLive();
         },
     },
     unmounted() {
         clearInterval(this.animTimer);
         if (this.baseTitle) document.title = this.baseTitle;
         clearInterval(this.timer);
+        clearInterval(this.keepAlive);
+        if (this.onSaved) window.chrome.webview.removeEventListener("message", this.onSaved);
+        window.removeEventListener("keydown", this.onShortcut);
+        clearTimeout(this.reconnect);
+        const socket = this.socket;
+        this.socket = null;
+        this.gone = true;
+        socket?.close();
         clearTimeout(this.suggestTimer);
         document.removeEventListener("click", this.closePops);
         this.clearPending();
@@ -1522,6 +1643,94 @@ export default {
     },
     methods: {
         hue,
+        // ---------- Ctrl+K: jump to a channel or person (app) ----------
+        onShortcut(event) {
+            if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
+            event.preventDefault();
+            this.switcher = !this.switcher;
+            this.switchQuery = "";
+            this.switchIndex = 0;
+            if (this.switcher) this.$nextTick(() => this.$refs.switchInput?.focus());
+        },
+        switchKey(event) {
+            const count = this.switchList.length;
+            if (event.key === "Escape") this.switcher = false;
+            else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && count) {
+                event.preventDefault();
+                this.switchIndex = (this.switchIndex + (event.key === "ArrowDown" ? 1 : count - 1)) % count;
+            } else if (event.key === "Enter" && count) this.switchTo(this.switchList[this.switchIndex]);
+        },
+        switchTo(item) {
+            this.switcher = false;
+            if (item.dm) this.openDm(item.dm);
+            else if (item.group) this.openGroup(item.group);
+            else this.selectChannel(item.channel);
+        },
+        // ---------- live connection: new messages arrive at once, and calls ring ----------
+        connectLive() {
+            clearTimeout(this.reconnect);
+            if (this.socket || !this.token || this.gone) return;
+            let socket;
+            try {
+                socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${API}/ws`);
+            } catch {
+                return;
+            }
+            this.socket = socket;
+            socket.onopen = () => socket.send(JSON.stringify({ type: "auth", token: this.token, app: APP }));
+            socket.onmessage = (event) => {
+                if (event.data === "pong") return;
+                let data;
+                try {
+                    data = JSON.parse(event.data);
+                } catch {
+                    return;
+                }
+                if (data.type === "ready") this.retries = 0;
+                if (data.type === "ready" || data.type === "changed") this.pollNow();
+                else if (data.type === "call") this.$refs.call?.receive(data);
+                else if (data.type === "room") this.$refs.call?.receiveRoom(data);
+                if (data.type === "ready") this.$refs.call?.reconnected();
+            };
+            socket.onclose = () => {
+                if (this.socket !== socket) return;
+                this.socket = null;
+                this.retries = (this.retries || 0) + 1;
+                this.reconnect = setTimeout(this.connectLive, Math.min(60000, 1000 * 2 ** Math.min(this.retries, 6)));
+            };
+        },
+        /** Polls right away, never twice at once; the regular poll stays as the fallback. */
+        async pollNow() {
+            if (this.pollingNow) {
+                this.pollAgain = true;
+                return;
+            }
+            this.pollingNow = true;
+            do {
+                this.pollAgain = false;
+                await this.poll();
+            } while (this.pollAgain);
+            this.pollingNow = false;
+        },
+        sendRoom(action, group) {
+            if (this.socket?.readyState !== 1) return false;
+            this.socket.send(JSON.stringify({ type: "room", action, group }));
+            return true;
+        },
+        hueOf: (name) => hue(String(name)),
+        setTextSize(size) {
+            this.textSize = size;
+            save("a101lr-chat-textsize", String(size));
+        },
+        sendSignal(to, signal) {
+            if (this.socket?.readyState !== 1) return false;
+            this.socket.send(JSON.stringify({ type: "call", to, signal }));
+            return true;
+        },
+        onRing(from) {
+            this.ping();
+            this.notifyDesktop(`${from} is calling`, "Open the chat to answer.");
+        },
         formatDate: (ms) => (ms ? new Date(ms).toLocaleDateString() : "Unknown"),
         closePops() {
             this.reactFor = 0;
@@ -1540,7 +1749,7 @@ export default {
         statusLabel: (status) => STATUS_LABEL[status] || "Offline",
         badgeInfo: (id) => BADGES[id] || { icon: "", label: id, desc: "" },
         topBadges(name) {
-            return (this.profileOf(name)?.badges || []).slice(0, 3);
+            return (this.profileOf(name)?.badges || []).filter((b) => !(APP && b.startsWith("orb"))).slice(0, 3);
         },
         bannerColor(profile) {
             return BANNERS[profile?.banner] || "#0b0b0d";
@@ -1635,6 +1844,47 @@ export default {
         stamp(ms) {
             const today = new Date(ms).toDateString() === new Date().toDateString();
             return `${today ? "Today" : new Date(ms).toLocaleDateString()} at ${this.time(ms)}`;
+        },
+        /** When the chat opens, anything never looked at on this device counts as already read. */
+        seedSeen(summary) {
+            const seen = { ...this.seen };
+            let changed = false;
+            const mark = (key, latest) => {
+                if (seen[key] === undefined) {
+                    seen[key] = latest;
+                    changed = true;
+                }
+            };
+            if (!this.seededChannels) {
+                this.seededChannels = true;
+                for (const [channel, latest] of Object.entries(summary.latest || {})) mark(channel, latest);
+            }
+            // direct messages and groups only on a device that has never read any, so new ones still show
+            if (this.username && !this.seededInbox) {
+                this.seededInbox = true;
+                if (!Object.keys(seen).some((k) => k.startsWith("dm:") || k.startsWith("g:"))) {
+                    for (const d of summary.dms || []) mark(`dm:${d.user.toLowerCase()}`, d.latest);
+                    for (const g of summary.groups || []) mark(`g:${g.id}`, g.latest);
+                }
+            }
+            if (!changed) return;
+            this.seen = seen;
+            save(SEEN_KEY, JSON.stringify(seen));
+        },
+        // ---------- the app keeps its own copy of the login, so closing it can't lose it ----------
+        keepSession() {
+            const host = APP && window.chrome?.webview;
+            if (!host) return;
+            this.onSaved = async (event) => {
+                if (event.data?.type !== "session" || !event.data.token || this.token) return;
+                this.token = event.data.token;
+                save(TOKEN_KEY, this.token);
+                await this.restoreSession();
+                this.pollNow();
+            };
+            host.addEventListener("message", this.onSaved);
+            host.postMessage("ready"); // the chat is on screen: the program can put its progress bar away
+            host.postMessage(this.token ? `session=${this.token}` : "getsession");
         },
         isUnread(id) {
             return (this.inConvo || this.view !== "chat" || id !== this.channel) && (this.latest[id] || 0) > (this.seen[id] || 0);
@@ -1890,6 +2140,39 @@ export default {
             await this.applyShopResult(await this.post(`${API}/shop`, { action: "plus" }));
             this.busy = false;
         },
+        // ---------- Nitro codes ----------
+        openCodes() {
+            this.error = "";
+            this.codeInput = "";
+            this.codeMessage = "";
+            this.newCodes = [];
+            this.codesOpen = true;
+            if (this.role === "a101") this.loadCodes();
+        },
+        async redeemCode() {
+            this.busy = true;
+            this.codeMessage = "";
+            const data = await this.post(`${API}/shop`, { action: "redeem", code: this.codeInput });
+            if (data) {
+                this.codeInput = "";
+                this.codeMessage = `You now have ${data.tier === "plus" ? "Nitro Plus" : "Nitro"} until ${this.formatDate(data.until)}.`;
+                await this.applyShopResult(data);
+            }
+            this.busy = false;
+        },
+        async makeCodes() {
+            this.busy = true;
+            const data = await this.post(`${API}/shop`, { action: "codes", tier: this.codeTier, days: this.codeDays, count: this.codeCount });
+            if (data) {
+                this.newCodes = data.codes;
+                await this.loadCodes();
+            }
+            this.busy = false;
+        },
+        async loadCodes() {
+            const data = await this.post(`${API}/shop`, { action: "codelist" });
+            if (data) this.codeList = data.codes;
+        },
         async giftNitro(name) {
             if (!window.confirm(`Gift 30 days of Nitro to ${name}?`)) return;
             const data = await this.post(`${API}/shop`, { action: "gift", user: name, days: 30 });
@@ -2099,7 +2382,7 @@ export default {
             }
             const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
             this.notifyOn = permission === "granted";
-            save("a101lr-chat-notify", this.notifyOn ? "1" : "");
+            save("a101lr-chat-notify", this.notifyOn ? "1" : APP ? "0" : "");
             if (!this.notifyOn) window.alert("Notifications are blocked. Allow them for this site in your browser settings.");
         },
         notifyDesktop(title, body) {
@@ -2239,7 +2522,7 @@ export default {
                 try {
                     const res = await fetch(`${API}/search?q=${encodeURIComponent(q)}`, { headers: this.headers() });
                     const data = await res.json().catch(() => ({}));
-                    this.searchResults = res.ok ? data.results : [];
+                    this.searchResults = res.ok ? data.results.filter((r) => !(APP && APP_HIDDEN_CHANNELS.includes(r.channel))) : [];
                     if (!res.ok) this.error = data.error || "Search failed.";
                 } catch {
                     this.searchResults = [];
@@ -2690,6 +2973,7 @@ export default {
             await this.openDm(name);
         },
         async openDm(name) {
+            if (this.$refs.call) this.$refs.call.mini = true;
             if (!this.username) return;
             this.view = "chat";
             if (this.dm.toLowerCase() === name.toLowerCase() && !this.groupId) return;
@@ -2699,6 +2983,7 @@ export default {
             await this.poll();
         },
         async openGroup(id) {
+            if (this.$refs.call) this.$refs.call.mini = true;
             this.view = "chat";
             if (this.groupId === id) return;
             this.groupId = id;
@@ -2707,6 +2992,7 @@ export default {
             await this.poll();
         },
         async selectChannel(id, force = false) {
+            if (this.$refs.call && !force) this.$refs.call.mini = true;
             if (CHANNELS.find((c) => c.id === id)?.forum) {
                 this.view = "forum";
                 return;
@@ -2800,7 +3086,7 @@ export default {
                 };                const all = [...this.botCommands.builtin.map((name) => ({ name, cmd: true, bot: botOf(name), desc: desc[name] || "" })), ...this.botCommands.custom.map((c) => ({ name: c.name, cmd: true, bot: "a101 Bot", desc: "custom: " + c.reply.slice(0, 40) }))];
                 this.suggestKind = "command";
                 this.suggestToken = { start: 0, end: this.text.length };
-                this.suggest = all.filter((c) => c.name.startsWith(q));
+                this.suggest = all.filter((c) => c.name.startsWith(q) && !hiddenInApp(c.name));
                 this.suggestIndex = 0;
                 if (!this.suggest.length) this.suggestToken = null;
                 return;
@@ -3173,6 +3459,7 @@ export default {
                             this.loadFriends();
                         }
                     }
+                    this.seedSeen(s);
                     this.latest = s.latest || {};
                     this.mentionLatest = next;
                     this.dms = s.dms || [];

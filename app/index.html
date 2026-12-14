@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+        <title>a101 Chat</title>
+
+        <link rel="icon" href="/osur.png" />
+
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link href="https://fonts.googleapis.com/css2?family=Lexend+Deca:wght@500;700&display=swap" rel="stylesheet" />
+        <link rel="stylesheet" type="text/css" href="/css/reset.css" />
+        <link rel="stylesheet" type="text/css" href="/css/typography.css" />
+        <link rel="stylesheet" type="text/css" href="/css/main.css" />
+        <link rel="stylesheet" type="text/css" href="/css/pages/chat.css" />
+        <link rel="stylesheet" type="text/css" href="/app/app.css" />
+        <script src="https://unpkg.com/vue@3.2.31/dist/vue.global.js"></script>
+        <script src="https://unpkg.com/vue-router@4.0.14/dist/vue-router.global.prod.js"></script>
+        <script>
+            // these screens are for the Windows program; a normal browser is sent to the website's chat
+            window.A101_APP = !!window.chrome?.webview || location.hostname === "localhost";
+            if (!window.A101_APP) location.replace("/#/minigames/chat");
+            // tells the chat it is running as the app, and opens it straight away (an invite ?ref= is kept)
+            else if (!location.hash.startsWith("#/minigames/chat")) location.hash = "#/minigames/chat";
+        </script>
+        <script type="module" src="/js/main.js"></script>
+    </head>
+    <body id="app">
+        <router-view></router-view>
+    </body>
+</html>

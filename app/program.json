@@ -1,0 +1,10 @@
+{
+    "version": "1.3.1.0",
+    "files": [
+        { "name": "a101Chat.exe", "sha256": "95d3e6858999eb496f5e0aabfb85488aaa29b4276784e0e2bea8e8820c641a1e" },
+        { "name": "Microsoft.Web.WebView2.Core.dll", "sha256": "e0d7ce1a7cd11f5ba3ca15986eef8fee405b40b72aa69d0fa98030baa910b9e7" },
+        { "name": "Microsoft.Web.WebView2.WinForms.dll", "sha256": "8427511721a4cb7ada8d0e4466a46ef34106a20f9dfdf51f3ff0b12d969ec494" },
+        { "name": "WebView2Loader.dll", "sha256": "aab9cedc175f7c4173a864e4d8b5708ccde7a2bd5fd07ea7365e85944e6aaff3" }
+    ],
+    "signature": "KS8vY4BYKZvrdMQX4rtGjtE7mJF3vbd+BZ8mfDGol8cjAP46JuY/htwKopL5pk1wNDrVz+cudJwdTaysYuWLHf4lpc9GsLRLwpEpNmKTOt97/DnEWg2AZOPlEOGUpvLGGzG7f1FtCsQhff+6XvfhPdOKt31NF4WFTyrXhR16r9ZxydimEXD6UVjxsoUmob41mdFSE8OjQfrHK7qdiL20iSwCXXtSwsUOQbVoepdpcIVvsj4QRHD7dyQ0dwYOG070lG6at2hDRn6laslNj7irWDRVt5b5Z62Jot0C1tBbgYvicDIA9D3OBushBXs4nidTu7CIJA4c+yBopb7a20WZVGc1OpxeEqo3ZwvhGtsKZCFICD+a3jNINKUcS+XPHqxcq0sVeC9Imarb0FaeBiNbNc3q3D4t+lYceud6cu+bwoKQzjMPnesjg4VGEHehDIpxLkc5XQLzB+adJH7+BiDdLpMOj6JdOjmKNf2q+1rdRffm2ixDCRjoFK4uBMkjj+TX"
+}

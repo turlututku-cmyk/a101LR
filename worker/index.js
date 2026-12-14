@@ -31,6 +31,10 @@ const RESET_HASHES = {
     cduking: "3fc0556726779d2f2d95e3c192bea41013502ef42e31663fba887027d442f066",
 };
 
+// Nitro codes: made by the owner, each works once; only their SHA-256 is stored
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const MAX_CODES_AT_ONCE = 20;
+
 const REACTIONS = [
     "\u{1F44D}",
     "❤️",
@@ -73,7 +77,9 @@ const forumKey = (id) => `fp:${String(id).padStart(8, "0")}`;
 
 // live connection
 const MAX_SOCKETS = 500;
-const MAX_SIGNAL_BYTES = 20 * 1024;
+const MAX_SIGNAL_BYTES = 40 * 1024;
+// a group call connects everyone to everyone, so it stays small
+const MAX_CALL_PEOPLE = 6;
 const CALL_SIGNALS = ["offer", "answer", "ice", "hangup", "reject", "busy"];
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100000;
@@ -1516,12 +1522,65 @@ export class ChatRoom extends DurableObject {
             target.nitroUntil = Math.max(target.nitroUntil || 0, Date.now()) + days * DAY_MS;
             await this.ctx.storage.put(targetKey, target);
             return json({ ok: true, until: target.nitroUntil });
+        } else if (action === "redeem") {
+            return this.redeemCode(username, body.code);
+        } else if (action === "codes" || action === "codelist") {
+            if (role !== "a101") return json({ error: "Only the owner can make codes." }, 403);
+            return action === "codes" ? this.makeCodes(body) : this.listCodes();
         } else {
             return json({ error: "Unknown action." }, 400);
         }
 
         await this.ctx.storage.put(key, user);
         return json({ ok: true, profile: await this.publicProfile(username) });
+    }
+
+    /** A code is looked up by its hash, so dashes, spaces and small letters don't matter when typing it. */
+    async codeKey(typed) {
+        return `gc:${await sha256(String(typed ?? "").toUpperCase().replace(/[^A-Z0-9]/g, ""))}`;
+    }
+
+    async redeemCode(username, typed) {
+        const lower = username.toLowerCase();
+        if (roleOf(username) === "a101") return json({ error: "You already have Nitro forever. Keep the code for someone else." }, 400);
+        const failId = `code|${lower}`;
+        if (this.tooManyFails(failId)) return json({ error: "Too many attempts. Try again in a few minutes." }, 429);
+        const codeKey = await this.codeKey(typed);
+        const code = await this.ctx.storage.get(codeKey);
+        const user = await this.ctx.storage.get(`u:${lower}`);
+        if (!code || code.usedBy) {
+            this.recordFail(failId);
+            return json({ error: "That code doesn't work or was already used." }, 404);
+        }
+        const field = code.tier === "plus" ? "plusUntil" : "nitroUntil";
+        user[field] = Math.max(user[field] || 0, Date.now()) + code.days * DAY_MS;
+        await this.ctx.storage.put({ [codeKey]: { ...code, usedBy: username, usedAt: Date.now() }, [`u:${lower}`]: user });
+        return json({ ok: true, tier: code.tier, until: user[field], profile: await this.publicProfile(username) });
+    }
+
+    async makeCodes(body) {
+        const tier = body.tier === "plus" ? "plus" : "nitro";
+        const days = Math.min(Math.max(Math.round(Number(body.days) || NITRO_DAYS), 1), 365);
+        const count = Math.min(Math.max(Math.round(Number(body.count) || 1), 1), MAX_CODES_AT_ONCE);
+        const codes = [];
+        for (let i = 0; i < count; i++) {
+            const letters = [];
+            while (letters.length < 12) {
+                const [byte] = crypto.getRandomValues(new Uint8Array(1));
+                // 248 is the largest multiple of the alphabet's 31 letters, so every letter is equally likely
+                if (byte < 248) letters.push(CODE_ALPHABET[byte % 31]);
+            }
+            const code = `A101-${letters.slice(0, 4).join("")}-${letters.slice(4, 8).join("")}-${letters.slice(8).join("")}`;
+            await this.ctx.storage.put(await this.codeKey(code), { tier, days, made: Date.now(), hint: code.slice(-4) });
+            codes.push(code);
+        }
+        return json({ ok: true, codes });
+    }
+
+    async listCodes() {
+        const all = [...(await this.ctx.storage.list({ prefix: "gc:" })).values()];
+        all.sort((a, b) => b.made - a.made);
+        return json({ ok: true, codes: all.slice(0, 50).map((c) => ({ hint: c.hint, tier: c.tier, days: c.days, made: c.made, usedBy: c.usedBy || "" })) });
     }
 
     // ---------- typing, search, reports ----------
@@ -2074,18 +2133,86 @@ export class ChatRoom extends DurableObject {
         }
         const me = ws.deserializeAttachment()?.user;
         if (me && data?.type === "call") await this.relayCall(ws, me, String(data.to || ""), data.signal);
+        else if (me && data?.type === "room") await this.roomAction(ws, me, data);
     }
 
-    webSocketClose() {}
+    async webSocketClose(ws) {
+        await this.leaveRoom(ws);
+    }
 
-    webSocketError() {}
+    async webSocketError(ws) {
+        await this.leaveRoom(ws);
+    }
+
+    /** The sockets in a group's call. Read from the sockets themselves, so it survives restarts. */
+    roomSockets(group) {
+        return (this.ctx.getWebSockets?.() || []).filter((ws) => ws.deserializeAttachment()?.room === group);
+    }
+
+    async roomAction(ws, me, data) {
+        if (data.action === "leave") return this.leaveRoom(ws);
+        const lower = me.toLowerCase();
+        const who = ws.deserializeAttachment();
+        const group = String(data.group || "");
+        // calling exists only in the app
+        if (data.action !== "join" || !who.app) return;
+        const deny = (error) => this.sendTo(ws, { type: "room", action: "denied", group, error });
+        if (this.hitLimit(this.callHits, lower, 60 * 1000, 6)) return deny("Too many calls. Wait a minute.");
+        await this.loadMod();
+        const mod = this.modMap.get(lower);
+        if (mod?.banned) return ws.close(1008, "Banned");
+        if (mod?.mutedUntil > Date.now() || (this.timeouts.get(lower) || 0) > Date.now()) return deny("You can't call while muted.");
+        const meta = /^[0-9a-f]{8}$/.test(group) ? await this.ctx.storage.get(`gm:${group}`) : null;
+        if (!meta || !meta.members.includes(lower)) return deny("You are not in that group.");
+        await this.leaveRoom(ws);
+        // one seat per person: joining from a second window takes over from the first
+        for (const other of this.roomSockets(group)) {
+            if (other.deserializeAttachment().user.toLowerCase() === lower) await this.leaveRoom(other);
+        }
+        const others = this.roomSockets(group).filter((other) => other !== ws);
+        if (others.length >= MAX_CALL_PEOPLE) return deny(`This call is full (${MAX_CALL_PEOPLE} people).`);
+        ws.serializeAttachment({ ...ws.deserializeAttachment(), room: group });
+        // the newcomer connects to everyone already there
+        this.sendTo(ws, { type: "room", action: "joined", group, peers: others.map((other) => other.deserializeAttachment().user) });
+        for (const other of others) this.sendTo(other, { type: "room", action: "enter", group, user: me });
+        if (!others.length) {
+            for (const member of meta.members) {
+                if (member === lower) continue;
+                for (const other of this.socketsOf(member)) {
+                    const it = other.deserializeAttachment();
+                    if (it.app && !it.room) this.sendTo(other, { type: "room", action: "ringing", group, from: me, name: meta.name || "" });
+                }
+            }
+        }
+        await this.announceChange(`g:${group}`);
+    }
+
+    async leaveRoom(ws) {
+        const who = ws.deserializeAttachment();
+        if (!who?.room) return;
+        const group = who.room;
+        ws.serializeAttachment({ ...who, room: "" });
+        for (const other of this.roomSockets(group)) this.sendTo(other, { type: "room", action: "exit", group, user: who.user });
+        await this.announceChange(`g:${group}`);
+    }
 
     /** Passes call set-up messages between two people. The sound and video never come through here. */
     async relayCall(ws, me, to, signal) {
         const lower = me.toLowerCase();
         if (!signal || !CALL_SIGNALS.includes(signal.kind) || typeof signal.callId !== "string" || signal.callId.length > 40) return;
-        if (this.hitLimit(this.signalHits, lower, 10 * 1000, 150)) return;
+        if (this.hitLimit(this.signalHits, lower, 10 * 1000, 400)) return;
         const fail = (error) => this.sendTo(ws, { type: "call", from: to, signal: { kind: "denied", callId: signal.callId, error } });
+        if (signal.group) {
+            const room = ws.deserializeAttachment().room;
+            if (!room || room !== signal.group) return;
+            const theirName = to.toLowerCase();
+            const [mine, theirs] = await Promise.all([this.ctx.storage.get(`u:${lower}`), this.ctx.storage.get(`u:${theirName}`)]);
+            if ((mine?.blocked || []).includes(theirName) || (theirs?.blocked || []).includes(lower)) return;
+            for (const other of this.roomSockets(room)) {
+                if (other.deserializeAttachment().user.toLowerCase() === theirName) this.sendTo(other, { type: "call", from: me, signal });
+            }
+            return;
+        }
         await this.loadMod();
         const mod = this.modMap.get(lower);
         if (mod?.banned) return ws.close(1008, "Banned");
@@ -5389,6 +5516,7 @@ export class ChatRoom extends DurableObject {
                             owner: users.get(`u:${meta.owner}`)?.username || meta.owner,
                             members: meta.members.map((n) => users.get(`u:${n}`)?.username || n),
                             latest: gCounts.get(`n:g:${g}`) || 0,
+                            call: this.roomSockets(g).map((ws) => ws.deserializeAttachment().user),
                         };
                     });
             }
