@@ -26,6 +26,11 @@ const CLAIM_HASHES = {
     hxmza7: "fa70739a09ac917a77abb820ab5cb70d2703492fe02045c647c2074e04cae2db",
 };
 
+// one-time password reset codes for reserved accounts, stored only as SHA-256
+const RESET_HASHES = {
+    cduking: "3fc0556726779d2f2d95e3c192bea41013502ef42e31663fba887027d442f066",
+};
+
 const REACTIONS = [
     "\u{1F44D}",
     "❤️",
@@ -755,6 +760,8 @@ export class ChatRoom extends DurableObject {
             return this.register(request);
         } else if (post && pathname === "/api/auth/login") {
             return this.login(request);
+        } else if (post && pathname === "/api/auth/reset") {
+            return this.resetPassword(request);
         } else if (post && pathname === "/api/auth/logout") {
             return this.logout(request);
         } else if (post && pathname === "/api/auth/profile") {
@@ -1176,6 +1183,38 @@ export class ChatRoom extends DurableObject {
         this.touch(username);
         await this.botMessage("general", { text: `Welcome to the chat, @${username}! Read the rules in #rules and say hi.` }, { mentions: [username] });
         return json({ ...(await this.publicProfile(username)), token: await this.createSession(username) });
+    }
+
+    /** Sets a new password with a one-time reset code. Everyone signed in to the account is signed out. */
+    async resetPassword(request) {
+        const body = await this.readBody(request);
+        const lower = String(body?.username ?? "").trim().toLowerCase();
+        const password = String(body?.password ?? "");
+        const code = String(body?.code ?? "").trim().toLowerCase();
+        const failId = `reset|${request.headers.get("cf-connecting-ip") || "unknown"}`;
+
+        if (this.tooManyFails(failId)) {
+            return json({ error: "Too many attempts. Try again in a few minutes." }, 429);
+        }
+        if (password.length < 6 || password.length > 100) {
+            return json({ error: "Password must be 6-100 characters." }, 400);
+        }
+        const key = `u:${lower}`;
+        const user = has(RESET_HASHES, lower) ? await this.ctx.storage.get(key) : null;
+        const codeHash = await sha256(code);
+        if (!user || !safeEqual(codeHash, RESET_HASHES[lower]) || (await this.ctx.storage.get(`resetused:${codeHash}`))) {
+            this.recordFail(failId);
+            return json({ error: "That reset code doesn't work for this account." }, 401);
+        }
+
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        user.salt = toHex(salt);
+        user.hash = await hashPassword(password, salt);
+        await this.ctx.storage.put({ [key]: user, [`resetused:${codeHash}`]: Date.now() });
+        const sessions = await this.ctx.storage.list({ prefix: "s:" });
+        const mine = [...sessions].filter(([, s]) => s.username.toLowerCase() === lower).map(([k]) => k);
+        for (let i = 0; i < mine.length; i += 100) await this.ctx.storage.delete(mine.slice(i, i + 100));
+        return json({ ...(await this.publicProfile(user.username)), token: await this.createSession(user.username) });
     }
 
     async login(request) {

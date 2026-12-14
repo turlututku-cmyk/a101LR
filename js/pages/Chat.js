@@ -737,20 +737,26 @@ export default {
                             </form>
                             <div v-else-if="username" class="dc-readonly">&#128274; You do not have permission to send messages in this channel.</div>
                             <form v-else class="dc-login" @submit.prevent="authenticate">
-                                <h3>{{ registering ? 'Create an account' : 'Welcome back!' }}</h3>
-                                <p>{{ registering ? 'Pick a username to start chatting.' : 'Log in to send messages.' }}</p>
+                                <h3>{{ resetting ? 'Reset password' : registering ? 'Create an account' : 'Welcome back!' }}</h3>
+                                <p>{{ resetting ? 'Enter your username, your reset code and a new password.' : registering ? 'Pick a username to start chatting.' : 'Log in to send messages.' }}</p>
                                 <label>USERNAME
                                     <input type="text" v-model="form.username" maxlength="20" autocomplete="username">
                                 </label>
-                                <label>PASSWORD
-                                    <input type="password" v-model="form.password" maxlength="100" :autocomplete="registering ? 'new-password' : 'current-password'">
+                                <label v-if="resetting">RESET CODE
+                                    <input type="text" v-model="form.code" maxlength="40" autocomplete="off" spellcheck="false">
+                                </label>
+                                <label>{{ resetting ? 'NEW PASSWORD' : 'PASSWORD' }}
+                                    <input type="password" v-model="form.password" maxlength="100" :autocomplete="registering || resetting ? 'new-password' : 'current-password'">
                                 </label>
                                 <label v-if="registering && needClaim">CLAIM CODE <small>(this username is reserved)</small>
                                     <input type="text" v-model="form.claim" maxlength="40" autocomplete="off">
                                 </label>
                                 <p v-if="registering" class="dc-hint">By creating an account you agree to the rules in <b>#rules</b> (or type <code>/rules</code> in chat).</p>
-                                <button class="dc-btn" type="submit" :disabled="busy || !form.username.trim() || !form.password">{{ registering ? 'Continue' : 'Log In' }}</button>
-                                <p class="dc-switch">
+                                <button class="dc-btn" type="submit" :disabled="busy || !form.username.trim() || !form.password || (resetting && !form.code)">{{ resetting ? 'Set new password' : registering ? 'Continue' : 'Log In' }}</button>
+                                <p v-if="!registering" class="dc-switch">
+                                    <a href="#" @click.prevent="resetting = !resetting; error = ''">{{ resetting ? 'Back to Log In' : 'Forgot password?' }}</a>
+                                </p>
+                                <p v-if="!resetting" class="dc-switch">
                                     {{ registering ? 'Already have an account?' : 'Need an account?' }}
                                     <a href="#" @click.prevent="registering = !registering; error = ''">{{ registering ? 'Log In' : 'Register' }}</a>
                                 </p>
@@ -1292,6 +1298,7 @@ export default {
             form: { username: "", password: "", claim: "" },
             needClaim: false,
             registering: false,
+            resetting: false,
             text: "",
             error: "",
             offline: false,
@@ -3057,7 +3064,7 @@ export default {
             this.busy = true;
             try {
                 const payload = this.registering ? { ...this.form, ref: load("a101lr-chat-ref") } : this.form;
-                const res = await fetch(`${AUTH}/${this.registering ? "register" : "login"}`, {
+                const res = await fetch(`${AUTH}/${this.resetting ? "reset" : this.registering ? "register" : "login"}`, {
                     method: "POST",
                     headers: { "content-type": "application/json" },
                     body: JSON.stringify(payload),
@@ -3073,6 +3080,7 @@ export default {
                     this.profiles[profile.username.toLowerCase()] = profile;
                     this.form = { username: "", password: "", claim: "" };
                     this.needClaim = false;
+                    this.resetting = false;
                     save(TOKEN_KEY, data.token);
                     this.primed = false;
                     this.loadFriends();
