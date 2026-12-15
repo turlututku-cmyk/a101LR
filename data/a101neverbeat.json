@@ -9,5 +9,12 @@
     "device": "pc",
     "difficulty": "extreme-low",
     "records": [
+        {
+            "user": "KiraaGmd",
+            "link": "https://youtu.be/mAbfTp0rBaQ",
+            "percent": 100,
+            "hz": 120,
+            "device": "mobile"
+        }
     ]
 }
