@@ -1,7 +1,7 @@
 import routes from './routes.js';
 
-// the chat keeps its login here too, so one account works on the whole site
-const TOKEN_KEY = 'a101lr-chat-token';
+// the website's own login (for sending in records). It is separate from the chat's login.
+const TOKEN_KEY = 'a101lr-site-token';
 
 export const store = Vue.reactive({
     dark: JSON.parse(localStorage.getItem('dark')) || false,
@@ -10,7 +10,7 @@ export const store = Vue.reactive({
     role: 'member',
     pending: 0,
     get isStaff() {
-        return this.role === 'a101'; // the owner (Cduking) only
+        return this.role === 'owner'; // the owner (Cduking) only
     },
     toggleDark() {
         this.dark = !this.dark;
@@ -21,7 +21,7 @@ export const store = Vue.reactive({
         this.token = localStorage.getItem(TOKEN_KEY) || '';
         if (!this.token) return this.clear();
         try {
-            const res = await fetch('/api/auth/me', { headers: { authorization: `Bearer ${this.token}` } });
+            const res = await fetch('/api/site/me', { headers: { authorization: `Bearer ${this.token}` } });
             if (res.ok) {
                 const me = await res.json();
                 this.username = me.username;
@@ -46,7 +46,7 @@ export const store = Vue.reactive({
         await this.refresh();
     },
     signOut() {
-        fetch('/api/auth/logout', { method: 'POST', headers: { authorization: `Bearer ${this.token}` } }).catch(() => {});
+        fetch('/api/site/logout', { method: 'POST', headers: { authorization: `Bearer ${this.token}` } }).catch(() => {});
         localStorage.removeItem(TOKEN_KEY);
         this.token = '';
         this.clear();

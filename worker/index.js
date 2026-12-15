@@ -19,8 +19,15 @@ const CHANNELS = {
 // Roles are assigned by username. Everyone else is a "member".
 const ROLES = { cduking: "a101", hxmza7: "admin" };
 const MODERATORS = ["a101", "admin"];
-// only the owner reviews record submissions
-const RECORD_REVIEWERS = ["a101"];
+// The list website has its own accounts (for sending in records). They are kept apart from the
+// chat accounts: other storage keys (su: and ss:), other sessions, no shared passwords.
+// The owner's name is reserved: it needs a claim code (stored here as SHA-256), and only it reviews records.
+const SITE_OWNER = "cduking";
+const SITE_CLAIM_HASHES = {
+    cduking: "491b56acd451420ed198e50ff6474dd4f225cd0abbc0394fd68f282582e1297c",
+};
+const SITE_REGISTER_PER_HOUR = 5;
+const siteRole = (username) => (String(username).toLowerCase() === SITE_OWNER ? "owner" : "member");
 
 // Reserved usernames can only be registered with a claim code (stored here as SHA-256).
 const CLAIM_HASHES = {
@@ -680,6 +687,8 @@ export class ChatRoom extends DurableObject {
         this.signalHits = new Map();
         this.callHits = new Map();
         this.recordHits = new Map();
+        this.siteRegisterHits = new Map();
+        this.siteLastSent = new Map();
     }
 
     async fetch(request) {
@@ -790,6 +799,17 @@ export class ChatRoom extends DurableObject {
             return this.getBanner(pathname.slice("/api/chat/banner/".length));
         } else if (get && pathname.startsWith("/api/chat/avatar/")) {
             return this.getAvatar(pathname.slice("/api/chat/avatar/".length));
+        } else if (post && pathname === "/api/site/register") {
+            return this.siteRegister(request);
+        } else if (post && pathname === "/api/site/login") {
+            return this.siteLogin(request);
+        } else if (post && pathname === "/api/site/reset") {
+            return this.siteReset(request);
+        } else if (post && pathname === "/api/site/logout") {
+            return this.siteLogout(request);
+        } else if (get && pathname === "/api/site/me") {
+            const username = await this.siteUser(request);
+            return username ? json({ username, role: siteRole(username) }) : json({ error: "Not logged in." }, 401);
         } else if (post && pathname === "/api/auth/register") {
             return this.register(request);
         } else if (post && pathname === "/api/auth/login") {
@@ -2256,6 +2276,107 @@ export class ChatRoom extends DurableObject {
         }
     }
 
+    // ---------- the website's own accounts ----------
+
+    async siteCreateSession(username) {
+        const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
+        await this.ctx.storage.put(`ss:${await sha256(token)}`, { username, expires: Date.now() + SESSION_MS });
+        return token;
+    }
+
+    /** Who is logged in on the website. Chat sessions do not count here. */
+    async siteUser(request) {
+        const header = request.headers.get("authorization") || "";
+        const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+        if (!token) return null;
+        const key = `ss:${await sha256(token)}`;
+        const session = await this.ctx.storage.get(key);
+        if (!session) return null;
+        if (session.expires < Date.now()) {
+            await this.ctx.storage.delete(key);
+            return null;
+        }
+        return session.username;
+    }
+
+    async siteRegister(request) {
+        const body = await this.readBody(request);
+        const username = String(body?.username ?? "").trim();
+        const password = String(body?.password ?? "");
+        const ip = request.headers.get("cf-connecting-ip") || "unknown";
+        if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) return json({ error: "Username must be 3-20 letters, numbers or underscores." }, 400);
+        if (password.length < 6 || password.length > 100) return json({ error: "Password must be 6-100 characters." }, 400);
+        const lower = username.toLowerCase();
+        if (has(SITE_CLAIM_HASHES, lower)) {
+            const failId = `siteclaim|${ip}`;
+            if (this.tooManyFails(failId)) return json({ error: "Too many attempts. Try again in a few minutes." }, 429);
+            const claim = String(body?.claim ?? "").trim().toLowerCase();
+            if (!claim || !safeEqual(await sha256(claim), SITE_CLAIM_HASHES[lower])) {
+                if (claim) this.recordFail(failId);
+                return json({ error: "That username is reserved. Enter its claim code.", claim: true }, 403);
+            }
+        }
+        const key = `su:${lower}`;
+        if (await this.ctx.storage.get(key)) return json({ error: "That username is taken." }, 409);
+        if (this.hitLimit(this.siteRegisterHits, ip, 60 * 60 * 1000, SITE_REGISTER_PER_HOUR)) return json({ error: "Too many accounts created from your connection. Try again later." }, 429);
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        await this.ctx.storage.put(key, { username, salt: toHex(salt), hash: await hashPassword(password, salt), created: Date.now() });
+        return json({ username, role: siteRole(username), token: await this.siteCreateSession(username) });
+    }
+
+    async siteLogin(request) {
+        const body = await this.readBody(request);
+        const username = String(body?.username ?? "").trim();
+        const password = String(body?.password ?? "");
+        const ip = request.headers.get("cf-connecting-ip") || "unknown";
+        const failId = `site|${ip}|${username.toLowerCase()}`;
+        if (this.tooManyFails(failId)) return json({ error: "Too many attempts. Try again in a few minutes." }, 429);
+        const user = await this.ctx.storage.get(`su:${username.toLowerCase()}`);
+        const salt = user ? fromHex(user.salt) : crypto.getRandomValues(new Uint8Array(16));
+        const hash = await hashPassword(password, salt);
+        if (!user || !safeEqual(hash, user.hash)) {
+            this.recordFail(failId);
+            return json({ error: "Wrong username or password." }, 401);
+        }
+        this.fails.delete(failId);
+        return json({ username: user.username, role: siteRole(user.username), token: await this.siteCreateSession(user.username) });
+    }
+
+    /** Only the reserved (owner) account can be reset: with its claim code, like registering it. */
+    async siteReset(request) {
+        const body = await this.readBody(request);
+        const lower = String(body?.username ?? "").trim().toLowerCase();
+        const password = String(body?.password ?? "");
+        const claim = String(body?.claim ?? "").trim().toLowerCase();
+        const ip = request.headers.get("cf-connecting-ip") || "unknown";
+        const failId = `sitereset|${ip}`;
+        if (this.tooManyFails(failId)) return json({ error: "Too many attempts. Try again in a few minutes." }, 429);
+        if (password.length < 6 || password.length > 100) return json({ error: "Password must be 6-100 characters." }, 400);
+        if (!has(SITE_CLAIM_HASHES, lower)) return json({ error: "Only the owner account can be reset here." }, 400);
+        if (!claim || !safeEqual(await sha256(claim), SITE_CLAIM_HASHES[lower])) {
+            this.recordFail(failId);
+            return json({ error: "That claim code doesn't work for this account." }, 401);
+        }
+        const key = `su:${lower}`;
+        const user = await this.ctx.storage.get(key);
+        if (!user) return json({ error: "That account doesn't exist yet. Use Register with the claim code." }, 404);
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        user.salt = toHex(salt);
+        user.hash = await hashPassword(password, salt);
+        await this.ctx.storage.put(key, user);
+        const sessions = await this.ctx.storage.list({ prefix: "ss:" });
+        const mine = [...sessions].filter(([, s]) => s.username.toLowerCase() === lower).map(([k]) => k);
+        for (let i = 0; i < mine.length; i += 100) await this.ctx.storage.delete(mine.slice(i, i + 100));
+        return json({ username: user.username, role: siteRole(user.username), token: await this.siteCreateSession(user.username) });
+    }
+
+    async siteLogout(request) {
+        const header = request.headers.get("authorization") || "";
+        const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+        if (token) await this.ctx.storage.delete(`ss:${await sha256(token)}`);
+        return json({ ok: true });
+    }
+
     // ---------- record submissions ----------
 
     async recordsView(request, searchParams) {
@@ -2267,29 +2388,30 @@ export class ChatRoom extends DurableObject {
                 .map((r) => ({ level: r.level, user: r.user, link: r.link, percent: r.percent, hz: r.hz, device: r.device }));
             return new Response(JSON.stringify({ records: live }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
         }
-        const username = await this.sessionUser(request);
+        const username = await this.siteUser(request);
         if (!username) return json({ error: "Log in first." }, 401);
         const lower = username.toLowerCase();
         const all = [...(await this.ctx.storage.list({ prefix: "rs:" })).values()].sort((a, b) => b.id - a.id);
         if (searchParams.get("scope") === "mine") return json({ records: all.filter((r) => r.user.toLowerCase() === lower).slice(0, 50) });
-        if (!RECORD_REVIEWERS.includes(roleOf(username))) return json({ error: "Only the list owner can see submissions." }, 403);
+        if (siteRole(username) !== "owner") return json({ error: "Only the list owner can see submissions." }, 403);
         const wanted = searchParams.get("status");
         const status = RECORD_STATUSES.includes(wanted) ? wanted : "pending";
         return json({ records: all.filter((r) => r.status === status).slice(0, 200), pending: all.filter((r) => r.status === "pending").length });
     }
 
     async recordsAction(request) {
-        const username = await this.sessionUser(request);
+        const username = await this.siteUser(request);
         if (!username) return json({ error: "Log in first." }, 401);
         const lower = username.toLowerCase();
         const body = (await this.readBody(request)) || {};
         const action = String(body.action ?? "");
 
         if (action === "submit") {
-            const user = await this.ctx.storage.get(`u:${lower}`);
+            const user = await this.ctx.storage.get(`su:${lower}`);
             if (Date.now() - (user?.created || 0) < RECORD_MIN_AGE_MS) return json({ error: "New accounts can submit records after 10 minutes." }, 403);
-            const limited = this.rateCheck(username);
-            if (limited) return limited;
+            if (Date.now() - (this.siteLastSent.get(lower) || 0) < 2000) return json({ error: "Slow down a little." }, 429);
+            this.siteLastSent.set(lower, Date.now());
+            if (this.siteLastSent.size > 2000) this.siteLastSent.clear();
             // only real submissions count, so a typo doesn't use one up
             const sentThisHour = recent(this.recordHits.get(lower), 60 * 60 * 1000);
             if (sentThisHour.length >= 5) return json({ error: "You can send 5 records an hour." }, 429);
@@ -2347,7 +2469,7 @@ export class ChatRoom extends DurableObject {
             return json({ ok: true });
         }
         if (action === "accept" || action === "reject") {
-            if (!RECORD_REVIEWERS.includes(roleOf(username))) return json({ error: "Only the list owner can review." }, 403);
+            if (siteRole(username) !== "owner") return json({ error: "Only the list owner can review." }, 403);
             record.status = action === "accept" ? "accepted" : "rejected";
             record.by = username;
             record.at = Date.now();
@@ -5704,7 +5826,7 @@ export class ChatRoom extends DurableObject {
 export default {
     async fetch(request, env) {
         const { pathname } = new URL(request.url);
-        if (pathname.startsWith("/api/chat") || pathname.startsWith("/api/auth/")) {
+        if (pathname.startsWith("/api/chat") || pathname.startsWith("/api/auth/") || pathname.startsWith("/api/site/")) {
             const room = env.CHAT.get(env.CHAT.idFromName("main"));
             return room.fetch(request);
         }

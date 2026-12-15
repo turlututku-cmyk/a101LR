@@ -1,14 +1,14 @@
 import { store } from "../main.js";
 
-const AUTH = "/api/auth";
+const AUTH = "/api/site";
 
-/** Log in, create an account or reset a password. It is the same account the chat uses. */
+/** The website's own accounts, for sending in records. They are separate from the chat accounts. */
 export default {
     template: `
         <main class="page-account">
             <form v-if="store.username" class="account-card" @submit.prevent>
                 <h1>Signed in</h1>
-                <p>You are signed in as <b>{{ store.username }}</b>. The chat uses the same account.</p>
+                <p>You are signed in as <b>{{ store.username }}</b>. This login is only for the list website.</p>
                 <div class="account-actions">
                     <router-link class="account-btn" to="/submit">Submit a record</router-link>
                     <button type="button" class="account-btn ghost" @click="logOut">Log out</button>
@@ -17,21 +17,21 @@ export default {
 
             <form v-else class="account-card" @submit.prevent="send">
                 <h1>{{ mode === 'reset' ? 'Reset password' : mode === 'register' ? 'Create an account' : 'Log in' }}</h1>
-                <p>{{ mode === 'reset' ? 'Enter your username, your reset code and a new password.' : 'Records you submit are recorded under your username. This is the same account as the chat.' }}</p>
+                <p>{{ mode === 'reset' ? 'Only the owner account can be reset: enter its username, its claim code and a new password.' : 'Records you submit are recorded under your username. This account is only for the list website, it is not your chat account.' }}</p>
                 <label>Username
                     <input type="text" v-model="form.username" maxlength="20" autocomplete="username">
                 </label>
-                <label v-if="mode === 'reset'">Reset code
-                    <input type="text" v-model="form.code" maxlength="40" autocomplete="off" spellcheck="false">
+                <label v-if="mode === 'reset'">Claim code
+                    <input type="text" v-model="form.claim" maxlength="40" autocomplete="off" spellcheck="false">
                 </label>
                 <label>{{ mode === 'reset' ? 'New password' : 'Password' }}
                     <input type="password" v-model="form.password" maxlength="100" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'">
                 </label>
-                <label v-if="needClaim">Claim code <small>(this username is reserved)</small>
+                <label v-if="mode === 'register' && needClaim">Claim code <small>(this username is reserved)</small>
                     <input type="text" v-model="form.claim" maxlength="40" autocomplete="off">
                 </label>
                 <p v-if="error" class="account-error">{{ error }}</p>
-                <button type="submit" class="account-btn" :disabled="busy || !form.username.trim() || !form.password || (mode === 'reset' && !form.code)">
+                <button type="submit" class="account-btn" :disabled="busy || !form.username.trim() || !form.password || (mode === 'reset' && !form.claim)">
                     {{ mode === 'reset' ? 'Set new password' : mode === 'register' ? 'Create account' : 'Log in' }}
                 </button>
                 <button v-if="mode !== 'register'" type="button" class="account-link" @click="go(mode === 'reset' ? 'login' : 'register')">No account? Create one</button>
@@ -41,7 +41,7 @@ export default {
             </form>
         </main>
     `,
-    data: () => ({ store, mode: "login", form: { username: "", password: "", code: "", claim: "" }, needClaim: false, error: "", busy: false }),
+    data: () => ({ store, mode: "login", form: { username: "", password: "", claim: "" }, needClaim: false, error: "", busy: false }),
     methods: {
         go(mode) {
             this.mode = mode;
