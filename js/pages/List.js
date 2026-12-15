@@ -1,5 +1,5 @@
 import { store } from "../main.js";
-import { embed, deviceIcon, deviceLabel, difficultyIcon, difficultyLabel, hasHighHz, HIGH_HZ_LIMIT, isEasyVerifier } from "../util.js";
+import { embed, deviceIcon, deviceLabel, difficultyIcon, difficultyLabel, hasHighHz, HIGH_HZ_LIMIT, isEasyLevel } from "../util.js";
 import { score } from "../score.js";
 import { fetchEditors, fetchList } from "../content.js";
 
@@ -241,7 +241,7 @@ export default {
     methods: {
         hasHighHz,
         isEasy(level) {
-            return isEasyVerifier(level?.verifier);
+            return isEasyLevel(level);
         },
         embed,
         score,

@@ -34,7 +34,7 @@ const difficultyFiles = {
     extreme: 'extreme-low',
 };
 
-const tierFiles = [
+export const tierFiles = [
     'easy-low', 'easy-mid', 'easy-hard',
     'medium-low', 'medium-mid', 'medium-high',
     'hard-low', 'hard-mid', 'hard-high',
@@ -77,6 +77,11 @@ export const EASY_VERIFIERS = [
 
 export function isEasyVerifier(name) {
     return EASY_VERIFIERS.includes((name || '').toLowerCase());
+}
+
+/** On the Easy Main list: the owner's choice if there is one, otherwise by who verified it. */
+export function isEasyLevel(level) {
+    return typeof level?.easy === 'boolean' ? level.easy : isEasyVerifier(level?.verifier);
 }
 
 export const HIGH_HZ_LIMIT = 360;

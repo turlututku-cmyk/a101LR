@@ -11,6 +11,7 @@ import Zoo from './pages/Zoo.js';
 import Login from './pages/Login.js';
 import Submit from './pages/Submit.js';
 import Review from './pages/Review.js';
+import Editor from './pages/Editor.js';
 
 export default [
     { path: '/', component: List },
@@ -29,6 +30,7 @@ export default [
     { path: '/submit', component: Submit },
     // the list staff only; the server checks too
     { path: '/review', component: Review },
+    { path: '/editor', component: Editor },
     { path: '/packs', component: Packs },
     { path: '/time-machine', component: TimeMachine },
 ];

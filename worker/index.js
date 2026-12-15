@@ -1,5 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { score } from "../js/score.js";
+import { LIST_FILES, livePaths, liveLevel } from "../js/overlay.js";
+import { tierFiles } from "../js/util.js";
 
 // channel id -> config. `post` limits who can send (by role); omitted = everyone logged in.
 const CHANNELS = {
@@ -88,6 +90,7 @@ const forumKey = (id) => `fp:${String(id).padStart(8, "0")}`;
 const RECORD_STATUSES = ["pending", "accepted", "rejected"];
 // a submission for a level the list does not have yet
 const NEW_LEVEL = "__new__";
+const MAX_NEW_LEVELS = 300;
 const RECORD_MIN_AGE_MS = 10 * 60 * 1000;
 const MAX_RECORDS_KEPT = 500;
 const VIDEO_LINK_RE = /^https:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\/\S+$/i;
@@ -687,6 +690,7 @@ export class ChatRoom extends DurableObject {
         this.signalHits = new Map();
         this.callHits = new Map();
         this.recordHits = new Map();
+        this.overlayCache = null;
         this.siteRegisterHits = new Map();
         this.siteLastSent = new Map();
     }
@@ -799,6 +803,8 @@ export class ChatRoom extends DurableObject {
             return this.getBanner(pathname.slice("/api/chat/banner/".length));
         } else if (get && pathname.startsWith("/api/chat/avatar/")) {
             return this.getAvatar(pathname.slice("/api/chat/avatar/".length));
+        } else if (post && pathname === "/api/chat/site-edit") {
+            return this.siteEdit(request);
         } else if (post && pathname === "/api/site/register") {
             return this.siteRegister(request);
         } else if (post && pathname === "/api/site/login") {
@@ -2276,6 +2282,215 @@ export class ChatRoom extends DurableObject {
         }
     }
 
+    // ---------- the owner's live edits of the lists ----------
+
+    async overlay() {
+        if (!this.overlayCache) {
+            const saved = (await this.ctx.storage.get("ov")) || {};
+            this.overlayCache = { v: saved.v || 0, order: saved.order || {}, levels: saved.levels || {}, removed: saved.removed || {}, records: saved.records || {} };
+        }
+        return this.overlayCache;
+    }
+
+    async saveOverlay(ov) {
+        ov.v = (ov.v || 0) + 1;
+        await this.ctx.storage.put("ov", ov);
+        this.overlayCache = ov;
+        this.levelCache = { time: 0, data: null };
+    }
+
+    /** The paths on a list as the website shows them now. */
+    async effectiveList(file) {
+        return livePaths((await this.fetchAsset(`/data/${file}.json`)) || [], await this.overlay(), file);
+    }
+
+    /** A level as the website shows it now (its file, with the owner's changes). */
+    async levelFile(path) {
+        const ov = await this.overlay();
+        const base = ov.levels[path]?.new ? null : await this.fetchAsset(`/data/${path}.json`);
+        return liveLevel(base, ov, path);
+    }
+
+    async rememberLevel(path, level) {
+        const known = (await this.ctx.storage.get("levelnames")) || {};
+        known[path] = { name: level.name, verifier: level.verifier, at: Date.now() };
+        await this.ctx.storage.put("levelnames", known);
+    }
+
+    /** Checks level details from the owner. With partial, only the given fields are checked and kept. */
+    cleanLevel(input, partial) {
+        const f = input && typeof input === "object" ? input : {};
+        const out = {};
+        const has = (k) => k in f;
+        const str = (v, max) => String(v ?? "").trim().slice(0, max);
+        if (!partial || has("name")) {
+            out.name = str(f.name, 60);
+            if (!out.name) return { error: "Give the level a name." };
+        }
+        if (!partial || has("id")) {
+            const id = Math.round(Number(f.id));
+            if (!(id >= 1 && id <= 9999999999)) return { error: "Enter the Geometry Dash level ID." };
+            out.id = id;
+        }
+        if (!partial || has("creators")) {
+            const list = (Array.isArray(f.creators) ? f.creators : String(f.creators ?? "").split(",")).map((c) => str(c, 32)).filter(Boolean).slice(0, 10);
+            if (!list.length) return { error: "Add at least one creator." };
+            out.creators = list;
+        }
+        if (!partial || has("author")) {
+            out.author = str(f.author, 32) || out.creators?.[0] || "";
+            if (!out.author) return { error: "Enter the publisher." };
+        }
+        if (!partial || has("verifier")) {
+            out.verifier = str(f.verifier, 32);
+            if (!out.verifier) return { error: "Enter the verifier (None if nobody has verified it)." };
+        }
+        if (!partial || has("verification")) {
+            out.verification = str(f.verification, 200);
+            if (out.verification && !/^https:\/\/\S{4,190}$/.test(out.verification)) return { error: "The verification video must be a https link." };
+        }
+        if (!partial || has("percentToQualify")) {
+            const percent = Math.round(Number(f.percentToQualify ?? 100));
+            if (!(percent >= 1 && percent <= 100)) return { error: "Percent to qualify is 1 to 100." };
+            out.percentToQualify = String(percent);
+        }
+        if (!partial || has("device")) {
+            out.device = ["pc", "mobile", "console"].includes(f.device) ? f.device : "pc";
+        }
+        if (!partial || has("difficulty")) {
+            const tier = String(f.difficulty ?? "");
+            if (tier && !tierFiles.includes(tier)) return { error: "Pick a difficulty from the list." };
+            out.difficulty = tier;
+        }
+        if (!partial || has("easy")) out.easy = f.easy === true;
+        return { fields: out };
+    }
+
+    cleanRecord(input) {
+        const f = input && typeof input === "object" ? input : {};
+        const user = String(f.user ?? "").trim().slice(0, 32);
+        const link = String(f.link ?? "").trim().slice(0, 200);
+        const percent = Math.round(Number(f.percent));
+        const hz = Math.round(Number(f.hz));
+        if (!user) return { error: "Enter the player name." };
+        if (!/^https:\/\/\S{4,190}$/.test(link)) return { error: "The video must be a https link." };
+        if (!(percent >= 1 && percent <= 100)) return { error: "Percent is 1 to 100." };
+        if (!(hz >= 1 && hz <= 1000)) return { error: "Refresh rate is 1 to 1000." };
+        return { record: { user, link, percent, hz, device: ["pc", "mobile", "console"].includes(f.device) ? f.device : "pc" } };
+    }
+
+    /** Everything the owner changes on the lists. Owner only. */
+    async siteEdit(request) {
+        const username = await this.siteUser(request);
+        if (!username) return json({ error: "Log in first." }, 401);
+        if (siteRole(username) !== "owner") return json({ error: "Only the list owner can edit the list." }, 403);
+        const body = (await this.readBody(request)) || {};
+        const action = String(body.action ?? "");
+        const file = String(body.file ?? "");
+        const path = String(body.path ?? "");
+        const bad = (message, status = 400) => json({ error: message }, status);
+        const ov = await this.overlay();
+
+        if (action === "setOrder" || action === "resetOrder") {
+            if (!LIST_FILES.includes(file)) return bad("Pick a list.");
+            if (action === "resetOrder") {
+                // back to the order in the file; levels added on the website stay, at the end
+                const base = (await this.fetchAsset(`/data/${file}.json`)) || [];
+                const added = (await this.effectiveList(file)).filter((p) => ov.levels[p]?.new);
+                if (added.length) ov.order[file] = [...base, ...added];
+                else delete ov.order[file];
+            } else {
+                const paths = Array.isArray(body.paths) ? body.paths.map(String) : [];
+                const current = await this.effectiveList(file);
+                if (paths.length !== current.length || new Set(paths).size !== paths.length || !paths.every((p) => current.includes(p))) return bad("The list changed while you were editing it. Reload and try again.", 409);
+                ov.order[file] = paths;
+            }
+            await this.saveOverlay(ov);
+            return json({ ok: true });
+        }
+
+        if (action === "saveLevel") {
+            const current = await this.levelFile(path);
+            if (!current) return bad("That level doesn't exist.", 404);
+            const clean = this.cleanLevel(body.fields, true);
+            if (clean.error) return bad(clean.error);
+            ov.levels[path] = { ...(ov.levels[path] || {}), ...clean.fields };
+            await this.saveOverlay(ov);
+            await this.rememberLevel(path, { ...current, ...clean.fields });
+            return json({ ok: true });
+        }
+
+        if (action === "removeLevel" || action === "restoreLevel") {
+            const current = await this.levelFile(path);
+            if (!current) return bad("That level doesn't exist.", 404);
+            if (action === "removeLevel") ov.removed[path] = current.name;
+            else delete ov.removed[path];
+            await this.saveOverlay(ov);
+            return json({ ok: true });
+        }
+
+        if (action === "addLevel") {
+            if (!LIST_FILES.includes(file)) return bad("Pick a list.");
+            if (Object.values(ov.levels).filter((l) => l.new).length >= MAX_NEW_LEVELS) return bad("That is a lot of new levels. Add some to the files first.");
+            const clean = this.cleanLevel(body.fields, false);
+            if (clean.error) return bad(clean.error);
+            const fields = clean.fields;
+            // Easy Main is a view of the Main list only
+            fields.easy = file === "_list" && fields.easy;
+            const known = new Set([...(await Promise.all(LIST_FILES.map((f) => this.fetchAsset(`/data/${f}.json`)))).flat().filter(Boolean), ...Object.keys(ov.levels), ...Object.keys(ov.removed)]);
+            const slug = fields.name.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 24) || "level";
+            let newPath = `new-${slug}`;
+            if (known.has(newPath) || (await this.fetchAsset(`/data/${newPath}.json`))) newPath = `new-${slug}-${fields.id}`;
+            for (let n = 2; known.has(newPath); n++) newPath = `new-${slug}-${fields.id}-${n}`;
+            const current = await this.effectiveList(file);
+            const place = Math.min(Math.max(Math.round(Number(body.position)) || current.length + 1, 1), current.length + 1);
+            const order = [...current];
+            order.splice(place - 1, 0, newPath);
+            ov.order[file] = order;
+            ov.levels[newPath] = { new: true, ...fields, records: [] };
+            // a submission for this level: its record goes live on it
+            const submission = body.submission ? await this.ctx.storage.get(recordKey(Number(body.submission))) : null;
+            if (submission && submission.level === NEW_LEVEL && submission.status === "pending") {
+                const { newLevel: _gone, ...kept } = submission;
+                await this.ctx.storage.put(recordKey(submission.id), { ...kept, level: newPath, levelName: fields.name, status: "accepted", by: username, at: Date.now(), reason: "" });
+            }
+            await this.saveOverlay(ov);
+            await this.rememberLevel(newPath, fields);
+            return json({ ok: true, path: newPath, rank: place });
+        }
+
+        if (action === "editRecord" || action === "deleteRecord" || action === "restoreRecord") {
+            const level = await this.levelFile(path);
+            if (!level) return bad("That level doesn't exist.", 404);
+            const key = String(body.user ?? "").trim().toLowerCase();
+            if (action === "restoreRecord") {
+                if (ov.records[path]?.removed) delete ov.records[path].removed[key];
+                await this.saveOverlay(ov);
+                return json({ ok: true });
+            }
+            const all = [...(await this.ctx.storage.list({ prefix: "rs:" })).values()];
+            const sub = all.find((r) => r.status === "accepted" && r.level === path && r.user.toLowerCase() === key);
+            const clean = action === "editRecord" ? this.cleanRecord(body.record) : null;
+            if (clean?.error) return bad(clean.error);
+            if (sub) {
+                // it came from a submission: change that
+                await this.ctx.storage.put(recordKey(sub.id), clean ? { ...sub, ...clean.record } : { ...sub, status: "rejected", by: username, at: Date.now(), reason: "Removed by the owner" });
+                return json({ ok: true });
+            }
+            const record = level.records.find((r) => String(r.user).toLowerCase() === key);
+            if (!record) return bad("That record doesn't exist.", 404);
+            const mine = (ov.records[path] ||= { removed: {}, changed: {} });
+            // a record that was renamed before is still stored under the name it had in the file
+            const original = Object.entries(mine.changed).find(([, r]) => r.user.toLowerCase() === key)?.[0] || key;
+            if (clean) mine.changed[original] = clean.record;
+            else mine.removed[original] = record;
+            await this.saveOverlay(ov);
+            return json({ ok: true });
+        }
+
+        return bad("Unknown action.");
+    }
+
     // ---------- the website's own accounts ----------
 
     async siteCreateSession(username) {
@@ -2386,7 +2601,7 @@ export class ChatRoom extends DurableObject {
                 .filter((r) => r.status === "accepted" && r.level !== NEW_LEVEL)
                 .sort((a, b) => a.id - b.id)
                 .map((r) => ({ level: r.level, user: r.user, link: r.link, percent: r.percent, hz: r.hz, device: r.device }));
-            return new Response(JSON.stringify({ records: live }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+            return new Response(JSON.stringify({ records: live, overlay: await this.overlay() }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
         }
         const username = await this.siteUser(request);
         if (!username) return json({ error: "Log in first." }, 401);
@@ -2427,10 +2642,10 @@ export class ChatRoom extends DurableObject {
                 const gdId = Math.round(Number(given.id));
                 const creator = String(given.creator ?? "").trim();
                 if (!name || name.length > 60 || !creator || creator.length > 32 || !(gdId >= 1 && gdId <= 9999999999)) return json({ error: "Enter the level's name, its Geometry Dash ID and its creator." }, 400);
-                newLevel = { name, id: gdId, creator };
+                newLevel = { name, id: gdId, creator, list: LIST_FILES.includes(given.list) ? given.list : "_list", easy: given.easy === true && (!LIST_FILES.includes(given.list) || given.list === "_list") };
             } else {
                 if (!/^[A-Za-z0-9_ .\-]{1,60}$/.test(level)) return json({ error: "Pick a level." }, 400);
-                const [main, aill, atpll, found] = await Promise.all([this.fetchAsset("/data/_list.json"), this.fetchAsset("/data/_aill.json"), this.fetchAsset("/data/_atpll.json"), this.fetchAsset(`/data/${level}.json`)]);
+                const [main, aill, atpll, found] = await Promise.all([this.effectiveList("_list"), this.effectiveList("_aill"), this.effectiveList("_atpll"), this.levelFile(level)]);
                 const rank = (main || []).indexOf(level) + 1;
                 if (!found || (!rank && !(aill || []).includes(level) && !(atpll || []).includes(level))) return json({ error: "That level isn't on the list." }, 404);
                 if (rank > 75) return json({ error: "That level is Legacy now, so it takes no new records." }, 400);
@@ -2595,14 +2810,14 @@ export class ChatRoom extends DurableObject {
         if (this.levelCache.data && Date.now() - this.levelCache.time < 5 * 60 * 1000) return this.levelCache.data;
         const lists = [];
         for (const [list, file] of [["main", "_list"], ["aill", "_aill"], ["atpll", "_atpll"]]) {
-            lists.push([list, (await this.fetchAsset(`/data/${file}.json`)) || []]);
+            lists.push([list, await this.effectiveList(file)]);
         }
         const known = (await this.ctx.storage.get("levelnames")) || {};
         const paths = [...new Set(lists.flatMap(([, p]) => p))];
         const now = Date.now();
         const old = paths.filter((p) => known[p] && now - known[p].at > DAY_MS);
         const read = [...paths.filter((p) => !known[p]), ...old].slice(0, LEVEL_READS);
-        const files = await Promise.all(read.map((path) => this.fetchAsset(`/data/${path}.json`)));
+        const files = await Promise.all(read.map((path) => this.levelFile(path)));
         read.forEach((path, i) => {
             if (files[i]) known[path] = { name: files[i].name, verifier: files[i].verifier, at: now };
         });
@@ -2763,7 +2978,7 @@ export class ChatRoom extends DurableObject {
             const levels = await this.levelIndex();
             const found = this.findLevel(levels, args);
             if (!found) return say(`I couldn't find a level called "${args.slice(0, 40)}".`);
-            const file = await this.fetchAsset(`/data/${found.path}.json`);
+            const file = await this.levelFile(found.path);
             if (file?.name) found.name = file.name;
             const where = { main: "the Main list", aill: "AILL", atpll: "ATPLL" }[found.list];
             return say({

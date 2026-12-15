@@ -1,5 +1,6 @@
 import { round, score } from './score.js';
 import { HIGH_HZ_LIMIT } from './util.js';
+import { livePaths, liveLevel } from './overlay.js';
 
 /**
  * Path to directory containing `_list.json` and all levels
@@ -7,55 +8,67 @@ import { HIGH_HZ_LIMIT } from './util.js';
 const dir = '/data';
 
 /**
- * Records the owner accepted on the review page. They are live on the list at once.
- * Asked for once per page load; if the server cannot be reached the list just shows the file records.
+ * What the owner changed live: records accepted on the review page, and edits of the lists
+ * (level order, level info, removed levels, changed records). Asked for once per page load; if the
+ * server cannot be reached the list just shows what is in the files.
  */
-let liveRecords;
-function fetchLiveRecords() {
-    liveRecords ??= fetch('/api/chat/records?scope=live', { cache: 'no-store' })
-        .then((res) => (res.ok ? res.json() : { records: [] }))
-        .then((data) => data.records || [])
-        .catch(() => []);
-    return liveRecords;
+let live;
+export function fetchLive() {
+    live ??= fetch('/api/chat/records?scope=live', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : {}))
+        .then((data) => ({ records: data.records || [], overlay: data.overlay || {} }))
+        .catch(() => ({ records: [], overlay: {} }));
+    return live;
+}
+
+/** Forget the saved answer, so the next list load sees changes made a moment ago. */
+export function refreshLive() {
+    live = undefined;
+}
+
+async function fileJson(url) {
+    try {
+        const res = await fetch(url);
+        return res.ok ? await res.json() : null;
+    } catch {
+        return null;
+    }
 }
 
 export async function fetchList(file = '_list') {
-    const listResult = await fetch(`${dir}/${file}.json`);
-    const live = await fetchLiveRecords();
-    try {
-        const list = await listResult.json();
-        return await Promise.all(
-            list.map(async (path, rank) => {
-                const levelResult = await fetch(`${dir}/${path}.json`);
-                try {
-                    const level = await levelResult.json();
-                    const records = [...level.records];
-                    // a record written in the level's file wins over an accepted submission of the same player
-                    for (const { level: levelPath, ...record } of live) {
-                        if (levelPath !== path) continue;
-                        if (records.some((r) => r.user.toLowerCase() === record.user.toLowerCase())) continue;
-                        records.push(record);
-                    }
-                    return [
-                        {
-                            ...level,
-                            path,
-                            records: records.sort(
-                                (a, b) => b.percent - a.percent,
-                            ),
-                        },
-                        null,
-                    ];
-                } catch {
-                    console.error(`Failed to load level #${rank + 1} ${path}.`);
-                    return [null, path];
-                }
-            }),
-        );
-    } catch {
+    const [base, { records: submitted, overlay }] = await Promise.all([fileJson(`${dir}/${file}.json`), fetchLive()]);
+    if (!base) {
         console.error(`Failed to load list.`);
         return null;
     }
+    return await Promise.all(
+        livePaths(base, overlay, file).map(async (path, rank) => {
+            // a level added on the website has no file of its own
+            const fromFile = overlay.levels?.[path]?.new ? null : await fileJson(`${dir}/${path}.json`);
+            const level = liveLevel(fromFile, overlay, path);
+            if (!level) {
+                console.error(`Failed to load level #${rank + 1} ${path}.`);
+                return [null, path];
+            }
+            const records = [...level.records];
+            // a record written in the level's file wins over an accepted submission of the same player
+            for (const { level: levelPath, ...record } of submitted) {
+                if (levelPath !== path) continue;
+                if (records.some((r) => r.user.toLowerCase() === record.user.toLowerCase())) continue;
+                records.push(record);
+            }
+            return [
+                {
+                    ...level,
+                    path,
+                    records: records.sort(
+                        (a, b) => b.percent - a.percent,
+                    ),
+                },
+                null,
+            ];
+        }),
+    );
 }
 
 

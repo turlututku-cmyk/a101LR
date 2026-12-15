@@ -274,3 +274,129 @@
     margin: 0;
     opacity: 0.7;
 }
+
+/* review page extras: toolbar links, panels, forms, order rows */
+.page-review a.review-btn {
+    display: inline-block;
+    text-decoration: none;
+}
+.page-review .review-notice {
+    margin: 0;
+    color: #22c55e;
+}
+.page-review .review-hint {
+    margin: 0;
+    opacity: 0.7;
+    font-size: 0.9rem;
+}
+.page-review .review-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    padding: 1rem;
+    border-radius: 0.6rem;
+    background-color: #25262c;
+}
+.page-review .review-panel h2 {
+    margin: 0;
+    color: #5ab4d6;
+    font-size: 1.15rem;
+}
+.page-review .review-panel > p {
+    margin: 0;
+    opacity: 0.8;
+}
+.page-review .panel-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+}
+.page-review .panel-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    gap: 0.7rem;
+}
+.page-review label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-weight: 700;
+    font-size: 0.9rem;
+}
+.page-review label.account-check,
+.page-account label.account-check {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: 700;
+}
+.page-account label.account-check input {
+    width: 1.1rem;
+    height: 1.1rem;
+    padding: 0;
+}
+.page-review input,
+.page-review select,
+.page-review textarea {
+    padding: 0.55rem 0.7rem;
+    border: 1px solid #3a3c44;
+    border-radius: 0.5rem;
+    background-color: #1c1d22;
+    color: #f2f2f2;
+    font: inherit;
+}
+.page-review input[type="checkbox"] {
+    width: 1.1rem;
+    height: 1.1rem;
+    padding: 0;
+}
+.page-review .order-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    max-height: 26rem;
+    overflow-y: auto;
+}
+.page-review .order-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+.page-review .order-place {
+    width: 4rem;
+}
+.page-review .order-name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.page-review .editor-search {
+    flex: 1;
+    min-width: 10rem;
+}
+.page-review .editor-pick {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.5rem 0.8rem;
+    border: 1px solid #3a3c44;
+    border-radius: 0.5rem;
+    background-color: #1c1d22;
+    color: #f2f2f2;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.page-review .editor-pick.active {
+    border-color: #5ab4d6;
+    background-color: #25262c;
+}
+.page-review .editor-rank {
+    min-width: 7.5rem;
+    opacity: 0.7;
+    font-size: 0.85rem;
+}
+.page-review .editor-record {
+    padding: 0.3rem 0;
+    border-top: 1px solid #3a3c44;
+}

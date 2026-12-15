@@ -23,6 +23,17 @@ export default {
                     </label>
                     <template v-if="level === '__new__'">
                         <p class="account-hint">The level is not on the list yet. Tell us about it; if it fits the list it can be added. Send a full completion (100%).</p>
+                        <label>Which list is it for?
+                            <select v-model="newList">
+                                <option value="_list">Main list</option>
+                                <option value="_aill">AILL</option>
+                                <option value="_atpll">ATPLL</option>
+                            </select>
+                        </label>
+                        <label v-if="newList === '_list'" class="account-check">
+                            <input type="checkbox" v-model="newEasy">
+                            Also add it to Easy Main
+                        </label>
                         <label>Level name
                             <input type="text" v-model.trim="newName" maxlength="60">
                         </label>
@@ -72,7 +83,7 @@ export default {
             </div>
         </main>
     `,
-    data: () => ({ store, levels: [], level: "", newName: "", newId: "", newCreator: "", percent: 100, hz: 60, device: "pc", link: "", note: "", error: "", sent: false, busy: false, mine: [] }),
+    data: () => ({ store, levels: [], level: "", newName: "", newId: "", newCreator: "", newList: "_list", newEasy: false, percent: 100, hz: 60, device: "pc", link: "", note: "", error: "", sent: false, busy: false, mine: [] }),
     computed: {
         need() {
             return this.levels.find((l) => l.path === this.level)?.need || 100;
@@ -120,7 +131,7 @@ export default {
             this.error = "";
             this.sent = false;
             try {
-                const res = await fetch(API, { method: "POST", headers: this.headers(), body: JSON.stringify({ action: "submit", level: this.level, newLevel: this.level === "__new__" ? { name: this.newName, id: this.newId, creator: this.newCreator } : null, percent: this.percent, hz: this.hz, device: this.device, link: this.link, note: this.note }) });
+                const res = await fetch(API, { method: "POST", headers: this.headers(), body: JSON.stringify({ action: "submit", level: this.level, newLevel: this.level === "__new__" ? { name: this.newName, id: this.newId, creator: this.newCreator, list: this.newList, easy: this.newList === "_list" && this.newEasy } : null, percent: this.percent, hz: this.hz, device: this.device, link: this.link, note: this.note }) });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) this.error = data.error || "That did not work.";
                 else {
@@ -131,6 +142,8 @@ export default {
                     this.newName = "";
                     this.newId = "";
                     this.newCreator = "";
+                    this.newList = "_list";
+                    this.newEasy = false;
                     await this.loadMine();
                 }
             } catch {
