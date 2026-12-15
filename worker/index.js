@@ -2640,9 +2640,12 @@ export class ChatRoom extends DurableObject {
                 const given = body.newLevel || {};
                 const name = String(given.name ?? "").trim();
                 const gdId = Math.round(Number(given.id));
-                const creator = String(given.creator ?? "").trim();
-                if (!name || name.length > 60 || !creator || creator.length > 32 || !(gdId >= 1 && gdId <= 9999999999)) return json({ error: "Enter the level's name, its Geometry Dash ID and its creator." }, 400);
-                newLevel = { name, id: gdId, creator, list: LIST_FILES.includes(given.list) ? given.list : "_list", easy: given.easy === true && (!LIST_FILES.includes(given.list) || given.list === "_list") };
+                // one or more creators (a list, or names separated by commas), and optionally who published and verified it
+                const creators = (Array.isArray(given.creators) ? given.creators : String(given.creators ?? given.creator ?? "").split(",")).map((c) => String(c).trim().slice(0, 32)).filter(Boolean).slice(0, 10);
+                const publisher = String(given.publisher ?? "").trim().slice(0, 32);
+                const verifier = String(given.verifier ?? "").trim().slice(0, 32);
+                if (!name || name.length > 60 || !creators.length || !(gdId >= 1 && gdId <= 9999999999)) return json({ error: "Enter the level's name, its Geometry Dash ID and its creator(s)." }, 400);
+                newLevel = { name, id: gdId, creators, creator: creators.join(", "), ...(publisher ? { publisher } : {}), ...(verifier ? { verifier } : {}), list: LIST_FILES.includes(given.list) ? given.list : "_list", easy: given.easy === true && (!LIST_FILES.includes(given.list) || given.list === "_list") };
             } else {
                 if (!/^[A-Za-z0-9_ .\-]{1,60}$/.test(level)) return json({ error: "Pick a level." }, 400);
                 const [main, aill, atpll, found] = await Promise.all([this.effectiveList("_list"), this.effectiveList("_aill"), this.effectiveList("_atpll"), this.levelFile(level)]);

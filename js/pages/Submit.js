@@ -41,8 +41,16 @@ export default {
                             <label>Geometry Dash level ID
                                 <input type="number" v-model.number="newId" min="1">
                             </label>
-                            <label>Creator
-                                <input type="text" v-model.trim="newCreator" maxlength="32">
+                        </div>
+                        <label>Creators <small>(separate several with commas)</small>
+                            <input type="text" v-model.trim="newCreators" maxlength="300" placeholder="Creator one, Creator two">
+                        </label>
+                        <div class="account-row">
+                            <label>Publisher <small>(optional)</small>
+                                <input type="text" v-model.trim="newPublisher" maxlength="32">
+                            </label>
+                            <label>Verifier <small>(optional)</small>
+                                <input type="text" v-model.trim="newVerifier" maxlength="32">
                             </label>
                         </div>
                     </template>
@@ -83,14 +91,14 @@ export default {
             </div>
         </main>
     `,
-    data: () => ({ store, levels: [], level: "", newName: "", newId: "", newCreator: "", newList: "_list", newEasy: false, percent: 100, hz: 60, device: "pc", link: "", note: "", error: "", sent: false, busy: false, mine: [] }),
+    data: () => ({ store, levels: [], level: "", newName: "", newId: "", newCreators: "", newPublisher: "", newVerifier: "", newList: "_list", newEasy: false, percent: 100, hz: 60, device: "pc", link: "", note: "", error: "", sent: false, busy: false, mine: [] }),
     computed: {
         need() {
             return this.levels.find((l) => l.path === this.level)?.need || 100;
         },
         ready() {
             if (!this.level || !this.link.trim()) return false;
-            return this.level !== "__new__" || !!(this.newName && this.newId && this.newCreator);
+            return this.level !== "__new__" || !!(this.newName && this.newId && this.newCreators);
         },
     },
     watch: {
@@ -131,7 +139,7 @@ export default {
             this.error = "";
             this.sent = false;
             try {
-                const res = await fetch(API, { method: "POST", headers: this.headers(), body: JSON.stringify({ action: "submit", level: this.level, newLevel: this.level === "__new__" ? { name: this.newName, id: this.newId, creator: this.newCreator, list: this.newList, easy: this.newList === "_list" && this.newEasy } : null, percent: this.percent, hz: this.hz, device: this.device, link: this.link, note: this.note }) });
+                const res = await fetch(API, { method: "POST", headers: this.headers(), body: JSON.stringify({ action: "submit", level: this.level, newLevel: this.level === "__new__" ? { name: this.newName, id: this.newId, creators: this.newCreators, publisher: this.newPublisher, verifier: this.newVerifier, list: this.newList, easy: this.newList === "_list" && this.newEasy } : null, percent: this.percent, hz: this.hz, device: this.device, link: this.link, note: this.note }) });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) this.error = data.error || "That did not work.";
                 else {
@@ -141,7 +149,9 @@ export default {
                     this.level = "";
                     this.newName = "";
                     this.newId = "";
-                    this.newCreator = "";
+                    this.newCreators = "";
+                    this.newPublisher = "";
+                    this.newVerifier = "";
                     this.newList = "_list";
                     this.newEasy = false;
                     await this.loadMine();

@@ -93,7 +93,7 @@ export default {
                     <div v-for="r in records" :key="r.id" class="review-item" :class="r.status">
                         <div class="review-text">
                             <b>{{ r.user }} &middot; {{ r.levelName }} &middot; {{ r.percent }}%</b>
-                            <span v-if="r.newLevel">New level, not on the list yet &middot; {{ labels[r.newLevel.list || '_list'] }}{{ r.newLevel.easy && (r.newLevel.list || '_list') === '_list' ? ' + Easy Main' : '' }} &middot; GD ID {{ r.newLevel.id }} &middot; by {{ r.newLevel.creator }}</span>
+                            <span v-if="r.newLevel">New level, not on the list yet &middot; {{ labels[r.newLevel.list || '_list'] }}{{ r.newLevel.easy && (r.newLevel.list || '_list') === '_list' ? ' + Easy Main' : '' }} &middot; GD ID {{ r.newLevel.id }} &middot; by {{ (r.newLevel.creators || [r.newLevel.creator]).join(', ') }}<template v-if="r.newLevel.publisher"> &middot; published by {{ r.newLevel.publisher }}</template><template v-if="r.newLevel.verifier"> &middot; verified by {{ r.newLevel.verifier }}</template></span>
                             <a :href="r.link" target="_blank" rel="noopener noreferrer">{{ r.link }}</a>
                             <span>{{ r.device }} &middot; {{ r.hz }}Hz &middot; {{ new Date(r.time).toLocaleString() }} &middot; {{ r.status }}</span>
                             <span v-if="r.note">Note: {{ r.note }}</span>
@@ -227,9 +227,9 @@ export default {
                 submission: record.id,
                 name: given.name,
                 id: given.id,
-                creators: given.creator,
-                author: given.creator,
-                verifier: "",
+                creators: (given.creators || [given.creator]).join(", "),
+                author: given.publisher || (given.creators || [given.creator])[0],
+                verifier: given.verifier || "",
                 verification: "",
                 file: given.list || "_list",
                 position: "",

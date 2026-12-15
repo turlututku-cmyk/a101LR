@@ -1,6 +1,6 @@
 {
-    "ui": 11,
-    "hash": "075559e60d838c33ac87a30e25468465df3d3638a6380abc7e0db53429a83b03",
+    "ui": 12,
+    "hash": "c0e4d6cd3e3f95f4860647157040daaf8358d0488084664fe4587cdd0da695f5",
     "files": [
         { "path": "app/app.css", "size": 2432 },
         { "path": "app/index.html", "size": 1772 },
@@ -37,9 +37,9 @@
         { "path": "js/pages/Login.js", "size": 4478 },
         { "path": "js/pages/Minigame.js", "size": 13818 },
         { "path": "js/pages/Packs.js", "size": 3362 },
-        { "path": "js/pages/Review.js", "size": 14721 },
+        { "path": "js/pages/Review.js", "size": 15047 },
         { "path": "js/pages/Roulette.js", "size": 11236 },
-        { "path": "js/pages/Submit.js", "size": 8526 },
+        { "path": "js/pages/Submit.js", "size": 9272 },
         { "path": "js/pages/TimeMachine.js", "size": 6721 },
         { "path": "js/pages/Zoo.js", "size": 35613 },
         { "path": "js/prefs.js", "size": 1921 },
