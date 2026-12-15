@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { score } from "../js/score.js";
-import { LIST_FILES, livePaths, liveLevel } from "../js/overlay.js";
+import { LIST_FILES, LIST_LABELS, livePaths, liveLevel } from "../js/overlay.js";
 import { tierFiles } from "../js/util.js";
 
 // channel id -> config. `post` limits who can send (by role); omitted = everyone logged in.
@@ -91,6 +91,8 @@ const RECORD_STATUSES = ["pending", "accepted", "rejected"];
 // a submission for a level the list does not have yet
 const NEW_LEVEL = "__new__";
 const MAX_NEW_LEVELS = 300;
+// Discord webhooks, saved as Cloudflare secrets: SUBMISSIONS_WEBHOOK (a forum channel) and LIST_UPDATE_WEBHOOK
+const DISCORD_HOOK_RE = /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/;
 const RECORD_MIN_AGE_MS = 10 * 60 * 1000;
 const MAX_RECORDS_KEPT = 500;
 const VIDEO_LINK_RE = /^https:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\/\S+$/i;
@@ -2317,6 +2319,83 @@ export class ChatRoom extends DurableObject {
         await this.ctx.storage.put("levelnames", known);
     }
 
+    /**
+     * Sends something to Discord through a webhook that is saved as a Cloudflare secret. It does nothing
+     * when the secret is not set and never lets a Discord problem break what a player or the owner is doing.
+     */
+    async discordSend(secretName, payload, { wait = false, messageId = "", threadId = "" } = {}) {
+        const base = this.env?.[secretName];
+        if (typeof base !== "string" || !DISCORD_HOOK_RE.test(base)) return null;
+        const url = new URL(base);
+        if (messageId) url.pathname += `/messages/${messageId}`;
+        if (threadId) url.searchParams.set("thread_id", threadId);
+        if (wait && !messageId) url.searchParams.set("wait", "true");
+        try {
+            const res = await fetch(url.toString(), {
+                method: messageId ? "PATCH" : "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ allowed_mentions: { parse: [] }, ...payload }),
+                signal: AbortSignal.timeout(4000),
+            });
+            if (!res.ok) return { ok: false, status: res.status };
+            return { ok: true, message: wait && !messageId ? await res.json().catch(() => null) : null };
+        } catch {
+            return { ok: false };
+        }
+    }
+
+    /** Text from a player, safe in a Discord embed: no formatting and no links, cut to length. */
+    md(text, max = 200) {
+        return String(text ?? "").slice(0, max).replace(/([\\`*_~|>\[\]()#<@:-])/g, "\\$1");
+    }
+
+    /** What a record submission looks like in Discord. It changes colour and title when the owner decides. */
+    submissionEmbed(record) {
+        const states = {
+            pending: ["New record submission", 6799065],
+            accepted: ["\u2705 Accepted: record is live on the list", 2278750],
+            rejected: ["\u274C Rejected", 14565164],
+            withdrawn: ["Taken back by the player", 8421504],
+        };
+        const [title, color] = states[record.status] || states.pending;
+        const level = record.newLevel;
+        const fields = [
+            { name: "Player", value: this.md(record.user, 40), inline: true },
+            { name: "Level", value: level ? `${this.md(level.name, 60)} (not on the list yet)` : `${this.md(record.levelName, 60)}${record.where ? ` (${record.where})` : ""}`, inline: true },
+            { name: "Record", value: `${record.percent}% \u00B7 ${record.hz}Hz \u00B7 ${record.device === "mobile" ? "Mobile" : "PC"}`, inline: true },
+            { name: "Video", value: record.link },
+        ];
+        if (level) {
+            const lines = [`${LIST_LABELS[level.list]}${level.easy ? " + Easy Main" : ""}`, `GD ID ${level.id}`, `Creators: ${this.md((level.creators || [level.creator]).join(", "), 200)}`];
+            if (level.publisher) lines.push(`Publisher: ${this.md(level.publisher, 40)}`);
+            if (level.verifier) lines.push(`Verifier: ${this.md(level.verifier, 40)}`);
+            fields.push({ name: "New level", value: lines.join("\n") });
+        }
+        if (record.note) fields.push({ name: "Note", value: this.md(record.note, 300) });
+        if (record.reason && record.status === "rejected") fields.push({ name: "Reason", value: this.md(record.reason, 200) });
+        return { title, url: `${this.origin}/#/review`, color, fields, footer: { text: "The owner reviews it on the site's Review page" }, timestamp: new Date(record.time).toISOString() };
+    }
+
+    /** Opens a post for the submission in the Discord forum (or a message, if the channel is not a forum). */
+    async discordSubmission(record) {
+        const embed = this.submissionEmbed(record);
+        const name = `Record: ${record.user} on ${record.newLevel ? record.newLevel.name : record.levelName} (${record.percent}%)`.slice(0, 100);
+        let res = await this.discordSend("SUBMISSIONS_WEBHOOK", { username: "a101 List", thread_name: name, embeds: [embed] }, { wait: true });
+        if (res && res.ok && res.message?.id) return { id: res.message.id, thread: res.message.channel_id };
+        // a plain text channel does not take thread_name: send it as an ordinary message
+        if (res && !res.ok && res.status === 400) {
+            res = await this.discordSend("SUBMISSIONS_WEBHOOK", { username: "a101 List", embeds: [embed] }, { wait: true });
+            if (res && res.ok && res.message?.id) return { id: res.message.id, thread: "" };
+        }
+        return null;
+    }
+
+    /** Keeps the Discord post of a submission in step with what the owner decided. */
+    async discordDecision(record, status) {
+        if (!record?.dm?.id) return;
+        await this.discordSend("SUBMISSIONS_WEBHOOK", { embeds: [this.submissionEmbed({ ...record, status })] }, { messageId: record.dm.id, threadId: record.dm.thread });
+    }
+
     /** Checks level details from the owner. With partial, only the given fields are checked and kept. */
     cleanLevel(input, partial) {
         const f = input && typeof input === "object" ? input : {};
@@ -2452,10 +2531,31 @@ export class ChatRoom extends DurableObject {
             const submission = body.submission ? await this.ctx.storage.get(recordKey(Number(body.submission))) : null;
             if (submission && submission.level === NEW_LEVEL && submission.status === "pending") {
                 const { newLevel: _gone, ...kept } = submission;
-                await this.ctx.storage.put(recordKey(submission.id), { ...kept, level: newPath, levelName: fields.name, status: "accepted", by: username, at: Date.now(), reason: "" });
+                const accepted = { ...kept, level: newPath, levelName: fields.name, where: `${LIST_LABELS[file]} #${place}`, status: "accepted", by: username, at: Date.now(), reason: "" };
+                await this.ctx.storage.put(recordKey(submission.id), accepted);
+                await this.discordDecision(accepted, "accepted");
             }
             await this.saveOverlay(ov);
             await this.rememberLevel(newPath, fields);
+            const info = [
+                { name: "Creators", value: this.md(fields.creators.join(", "), 200), inline: true },
+                fields.author ? { name: "Publisher", value: this.md(fields.author, 40), inline: true } : null,
+                fields.verifier ? { name: "Verifier", value: this.md(fields.verifier, 40), inline: true } : null,
+                { name: "Level ID", value: String(fields.id), inline: true },
+                { name: "Percent to qualify", value: `${fields.percentToQualify}%`, inline: true },
+                fields.verification ? { name: "Verification", value: fields.verification } : null,
+            ].filter(Boolean);
+            await this.discordSend("LIST_UPDATE_WEBHOOK", {
+                username: "a101 List",
+                embeds: [{
+                    title: `New level on the list: ${this.md(fields.name, 80)}`,
+                    url: file === "_list" ? `${this.origin}/#/?level=${newPath}` : `${this.origin}/#/${file === "_aill" ? "aill" : "atpll"}`,
+                    description: `${LIST_LABELS[file]} #${place}${fields.easy ? " \u00B7 also on Easy Main" : ""}`,
+                    color: 2278750,
+                    fields: info,
+                    timestamp: new Date().toISOString(),
+                }],
+            });
             return json({ ok: true, path: newPath, rank: place });
         }
 
@@ -2474,7 +2574,9 @@ export class ChatRoom extends DurableObject {
             if (clean?.error) return bad(clean.error);
             if (sub) {
                 // it came from a submission: change that
-                await this.ctx.storage.put(recordKey(sub.id), clean ? { ...sub, ...clean.record } : { ...sub, status: "rejected", by: username, at: Date.now(), reason: "Removed by the owner" });
+                const changed = clean ? { ...sub, ...clean.record } : { ...sub, status: "rejected", by: username, at: Date.now(), reason: "Removed by the owner" };
+                await this.ctx.storage.put(recordKey(sub.id), changed);
+                if (!clean) await this.discordDecision(changed, "rejected");
                 return json({ ok: true });
             }
             const record = level.records.find((r) => String(r.user).toLowerCase() === key);
@@ -2607,11 +2709,12 @@ export class ChatRoom extends DurableObject {
         if (!username) return json({ error: "Log in first." }, 401);
         const lower = username.toLowerCase();
         const all = [...(await this.ctx.storage.list({ prefix: "rs:" })).values()].sort((a, b) => b.id - a.id);
-        if (searchParams.get("scope") === "mine") return json({ records: all.filter((r) => r.user.toLowerCase() === lower).slice(0, 50) });
+        const clean = ({ dm, ...rest }) => rest;
+        if (searchParams.get("scope") === "mine") return json({ records: all.filter((r) => r.user.toLowerCase() === lower).slice(0, 50).map(clean) });
         if (siteRole(username) !== "owner") return json({ error: "Only the list owner can see submissions." }, 403);
         const wanted = searchParams.get("status");
         const status = RECORD_STATUSES.includes(wanted) ? wanted : "pending";
-        return json({ records: all.filter((r) => r.status === status).slice(0, 200), pending: all.filter((r) => r.status === "pending").length });
+        return json({ records: all.filter((r) => r.status === status).slice(0, 200).map(clean), pending: all.filter((r) => r.status === "pending").length });
     }
 
     async recordsAction(request) {
@@ -2636,6 +2739,7 @@ export class ChatRoom extends DurableObject {
             let data = null;
             let newLevel = null;
             let need = 100;
+            let where = "";
             if (level === NEW_LEVEL) {
                 const given = body.newLevel || {};
                 const name = String(given.name ?? "").trim();
@@ -2653,6 +2757,7 @@ export class ChatRoom extends DurableObject {
                 if (!found || (!rank && !(aill || []).includes(level) && !(atpll || []).includes(level))) return json({ error: "That level isn't on the list." }, 404);
                 if (rank > 75) return json({ error: "That level is Legacy now, so it takes no new records." }, 400);
                 data = found;
+                where = rank ? `Main list #${rank}` : (aill || []).includes(level) ? `AILL #${aill.indexOf(level) + 1}` : `ATPLL #${(atpll || []).indexOf(level) + 1}`;
                 // levels past #50 need the full 100%
                 need = rank > 50 ? 100 : Number(data.percentToQualify) || 100;
             }
@@ -2672,7 +2777,9 @@ export class ChatRoom extends DurableObject {
 
             this.recordHits.set(lower, [...sentThisHour, Date.now()]);
             const id = ((await this.ctx.storage.get("rsn")) || 0) + 1;
-            await this.ctx.storage.put({ rsn: id, [recordKey(id)]: { id, user: username, level, levelName: newLevel ? newLevel.name : data.name || level, ...(newLevel ? { newLevel } : {}), percent, hz, device, link, note, time: Date.now(), status: "pending" } });
+            const made = { id, user: username, level, levelName: newLevel ? newLevel.name : data.name || level, ...(newLevel ? { newLevel } : { where }), percent, hz, device, link, note, time: Date.now(), status: "pending" };
+            const dm = await this.discordSubmission(made);
+            await this.ctx.storage.put({ rsn: id, [recordKey(id)]: dm ? { ...made, dm } : made });
             // the list stays bounded: the oldest finished ones go first
             const finished = all.filter((r) => r.status !== "pending").sort((a, b) => a.id - b.id);
             if (all.length + 1 > MAX_RECORDS_KEPT) await this.ctx.storage.delete(finished.slice(0, all.length + 1 - MAX_RECORDS_KEPT).map((r) => recordKey(r.id)));
@@ -2684,6 +2791,7 @@ export class ChatRoom extends DurableObject {
         if (action === "withdraw") {
             if (record.user.toLowerCase() !== lower || record.status !== "pending") return json({ error: "You can only take back your own waiting submissions." }, 403);
             await this.ctx.storage.delete(recordKey(record.id));
+            await this.discordDecision(record, "withdrawn");
             return json({ ok: true });
         }
         if (action === "accept" || action === "reject") {
@@ -2693,6 +2801,7 @@ export class ChatRoom extends DurableObject {
             record.at = Date.now();
             record.reason = String(body.reason ?? "").trim().slice(0, 200);
             await this.ctx.storage.put(recordKey(record.id), record);
+            await this.discordDecision(record, record.status);
             return json({ ok: true });
         }
         return json({ error: "Unknown action." }, 400);
