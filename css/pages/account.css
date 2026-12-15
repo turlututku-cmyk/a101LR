@@ -1,0 +1,276 @@
+/* log in, submit a record, review records */
+.page-account {
+    display: block;
+    overflow-y: auto;
+    padding: 2rem 1rem 3rem;
+}
+.page-account .account-card {
+    max-width: 36rem;
+    margin: 0 auto 1.5rem;
+    padding: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    border-radius: 0.8rem;
+    background-color: var(--color-background);
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.12);
+}
+.page-account .account-card.wide {
+    max-width: 52rem;
+}
+.page-account h1,
+.page-account h2 {
+    color: var(--color-primary);
+    margin: 0;
+}
+.page-account label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-weight: 700;
+}
+.page-account label small,
+.page-account .account-hint,
+.page-account .account-item small {
+    font-weight: 400;
+    opacity: 0.75;
+}
+.page-account input,
+.page-account select,
+.page-account textarea {
+    padding: 0.65rem 0.8rem;
+    border: 1px solid rgba(128, 128, 128, 0.4);
+    border-radius: 0.6rem;
+    background-color: var(--color-background);
+    color: var(--color-on-background);
+    font: inherit;
+}
+.page-account .account-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+    gap: 0.8rem;
+}
+.page-account .account-btn {
+    align-self: flex-start;
+    display: inline-block;
+    padding: 0.6rem 1.3rem;
+    border: none;
+    border-radius: 0.6rem;
+    background-color: var(--color-primary);
+    color: var(--color-on-primary);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    text-decoration: none;
+}
+.page-account .account-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.page-account .account-btn.ghost {
+    background: none;
+    border: 2px solid var(--color-primary);
+    color: var(--color-primary);
+}
+.page-account .account-link {
+    align-self: flex-start;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--color-primary);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.page-account .account-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+.page-account .account-error {
+    color: #de0000;
+}
+.page-account .account-ok {
+    color: #1a8f43;
+}
+.page-account .account-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 0.7rem 0;
+    border-top: 1px solid rgba(128, 128, 128, 0.25);
+}
+.page-account .account-item > div:first-child {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.page-account .account-item > div:first-child > span {
+    display: block;
+}
+.page-account .account-tag {
+    display: inline-block;
+    margin-left: 0.4rem;
+    padding: 0 0.5rem;
+    border-radius: 1rem;
+    background-color: rgba(128, 128, 128, 0.25);
+    font-size: 0.8rem;
+}
+.page-account .account-tag.accepted {
+    background-color: #1a8f43;
+    color: #fff;
+}
+.page-account .account-tag.rejected {
+    background-color: #c0392b;
+    color: #fff;
+}
+.page-account .account-tabs {
+    display: flex;
+    gap: 0.5rem;
+}
+.page-account .account-tabs button {
+    padding: 0.35rem 0.9rem;
+    border: 2px solid var(--color-primary);
+    border-radius: 2rem;
+    background: none;
+    color: var(--color-primary);
+    font: inherit;
+    text-transform: capitalize;
+    cursor: pointer;
+}
+.page-account .account-tabs button.active {
+    background-color: var(--color-primary);
+    color: var(--color-on-primary);
+}
+.page-account pre {
+    margin: 0;
+    padding: 0.6rem;
+    border-radius: 0.5rem;
+    background-color: rgba(128, 128, 128, 0.15);
+    overflow-x: auto;
+}
+.nav .nav__actions a.nav__icon {
+    color: var(--color-on-primary);
+    text-decoration: none;
+}
+.nav .nav__actions a.nav__icon.router-link-active {
+    background-color: rgba(255, 255, 255, 0.25);
+}
+.nav .nav__actions a.nav__review {
+    position: relative;
+}
+.nav .nav__actions a.nav__review .nav__badge {
+    position: absolute;
+    top: 0.2rem;
+    right: 0.1rem;
+    margin: 0;
+}
+.nav .nav__badge {
+    margin-left: 0.35rem;
+    padding: 0 0.4rem;
+    border-radius: 1rem;
+    background-color: #de0000;
+    color: #fff;
+    font-size: 0.75rem;
+}
+
+/* review page: dark cards, green bar for what is live */
+.page-review {
+    display: flex;
+    justify-content: center;
+}
+.page-review .review-card {
+    width: 100%;
+    max-width: 44rem;
+    padding: 1.5rem;
+    border-radius: 1rem;
+    background-color: #1c1d22;
+    color: #f2f2f2;
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+.page-review h1 {
+    margin: 0;
+    color: #5ab4d6;
+}
+.page-review .review-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.7rem;
+}
+.page-review .review-count {
+    font-weight: 700;
+    margin-right: auto;
+}
+.page-review .review-tabs {
+    display: flex;
+    gap: 0.4rem;
+}
+.page-review .review-tabs button,
+.page-review .review-btn {
+    padding: 0.5rem 1rem;
+    border: 2px solid #5ab4d6;
+    border-radius: 0.7rem;
+    background: none;
+    color: #5ab4d6;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+.page-review .review-tabs button {
+    text-transform: capitalize;
+}
+.page-review .review-tabs button.active,
+.page-review .review-btn:not(.ghost) {
+    background-color: #5ab4d6;
+    color: #10141a;
+}
+.page-review .review-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.page-review .review-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.9rem 1rem;
+    border-left: 4px solid #8a8d96;
+    border-radius: 0.5rem;
+    background-color: #25262c;
+}
+.page-review .review-item.accepted {
+    border-left-color: #22c55e;
+}
+.page-review .review-item.rejected {
+    border-left-color: #de3b3b;
+}
+.page-review .review-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.page-review .review-text b {
+    font-size: 1.05rem;
+    text-transform: uppercase;
+}
+.page-review .review-text a {
+    color: #f2f2f2;
+}
+.page-review .review-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+.page-review .review-empty {
+    margin: 0;
+    opacity: 0.7;
+}

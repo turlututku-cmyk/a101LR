@@ -1,0 +1,121 @@
+import { store } from "../main.js";
+import { fetchList } from "../content.js";
+
+const API = "/api/chat/records";
+const LEGACY_FROM = 75;
+
+/** Send in a record. The list staff look at it and add it to the list by hand. */
+export default {
+    template: `
+        <main class="page-account">
+            <div class="account-card">
+                <h1>Submit a record</h1>
+                <p>Only the list owner sees submissions. Accepted records are added to the list by hand. You can also use <a href="https://discord.gg/KFsZ34NFAY" target="_blank" rel="noopener noreferrer">the Discord form</a>.</p>
+
+                <p v-if="!store.username">Log in to submit records. <router-link to="/login">Log in</router-link></p>
+                <form v-else @submit.prevent="send">
+                    <label>Level
+                        <select v-model="level" :disabled="!levels.length">
+                            <option value="" disabled>{{ levels.length ? 'Pick a level' : 'Loading levels...' }}</option>
+                            <option v-for="l in levels" :key="l.path" :value="l.path">{{ l.label }}</option>
+                        </select>
+                    </label>
+                    <div class="account-row">
+                        <label>Percent
+                            <input type="number" v-model.number="percent" :min="need" max="100">
+                        </label>
+                        <label>Refresh rate (fps)
+                            <input type="number" v-model.number="hz" min="30" max="1000">
+                        </label>
+                        <label>Played on
+                            <select v-model="device"><option value="pc">PC</option><option value="mobile">Mobile</option></select>
+                        </label>
+                    </div>
+                    <label>Video link
+                        <input type="url" v-model="link" maxlength="200" placeholder="https://youtu.be/...">
+                    </label>
+                    <label>Note <small>(optional)</small>
+                        <textarea v-model="note" maxlength="300" rows="3"></textarea>
+                    </label>
+                    <p v-if="need < 100" class="account-hint">This level takes {{ need }}% or better.</p>
+                    <p v-if="error" class="account-error">{{ error }}</p>
+                    <p v-if="sent" class="account-ok">Sent! You can follow it below.</p>
+                    <button type="submit" class="account-btn" :disabled="busy || !level || !link.trim()">Send record</button>
+                    <p class="account-hint">New accounts can submit after 10 minutes. You can send 5 records an hour.</p>
+                </form>
+            </div>
+
+            <div v-if="store.username && mine.length" class="account-card">
+                <h2>Your submissions</h2>
+                <div v-for="r in mine" :key="r.id" class="account-item">
+                    <div>
+                        <span><b>{{ r.levelName }}</b> &middot; {{ r.percent }}% &middot; {{ r.hz }}hz <span class="account-tag" :class="r.status">{{ r.status }}</span></span>
+                        <small v-if="r.reason">{{ r.reason }}</small>
+                    </div>
+                    <button v-if="r.status === 'pending'" type="button" class="account-link" @click="withdraw(r)">Take back</button>
+                </div>
+            </div>
+        </main>
+    `,
+    data: () => ({ store, levels: [], level: "", percent: 100, hz: 60, device: "pc", link: "", note: "", error: "", sent: false, busy: false, mine: [] }),
+    computed: {
+        need() {
+            return this.levels.find((l) => l.path === this.level)?.need || 100;
+        },
+    },
+    watch: {
+        need(value) {
+            if (this.percent < value) this.percent = value;
+        },
+        "store.username"(name) {
+            if (name) this.loadMine();
+        },
+    },
+    async mounted() {
+        const [main, aill] = await Promise.all([fetchList("_list"), fetchList("_aill")]);
+        const options = [];
+        (main || []).forEach(([level], i) => {
+            if (level && i < LEGACY_FROM) options.push({ path: level.path, label: `#${i + 1} ${level.name}`, need: i >= 50 ? 100 : Number(level.percentToQualify) || 100 });
+        });
+        (aill || []).forEach(([level], i) => {
+            if (level) options.push({ path: level.path, label: `AILL #${i + 1} ${level.name}`, need: Number(level.percentToQualify) || 100 });
+        });
+        this.levels = options;
+        if (store.username) this.loadMine();
+    },
+    methods: {
+        headers() {
+            return { "content-type": "application/json", authorization: `Bearer ${store.token}` };
+        },
+        async loadMine() {
+            try {
+                const res = await fetch(`${API}?scope=mine`, { headers: this.headers(), cache: "no-store" });
+                if (res.ok) this.mine = (await res.json()).records;
+            } catch {}
+        },
+        async send() {
+            this.busy = true;
+            this.error = "";
+            this.sent = false;
+            try {
+                const res = await fetch(API, { method: "POST", headers: this.headers(), body: JSON.stringify({ action: "submit", level: this.level, percent: this.percent, hz: this.hz, device: this.device, link: this.link, note: this.note }) });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) this.error = data.error || "That did not work.";
+                else {
+                    this.sent = true;
+                    this.link = "";
+                    this.note = "";
+                    this.level = "";
+                    await this.loadMine();
+                }
+            } catch {
+                this.error = "Could not reach the site.";
+            }
+            this.busy = false;
+        },
+        async withdraw(record) {
+            await fetch(API, { method: "POST", headers: this.headers(), body: JSON.stringify({ action: "withdraw", id: record.id }) });
+            await this.loadMine();
+        },
+    },
+};

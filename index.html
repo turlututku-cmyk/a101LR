@@ -28,6 +28,7 @@
         <link rel="stylesheet" type="text/css" href="/css/pages/minigames.css" />
         <link rel="stylesheet" type="text/css" href="/css/pages/chat.css" />
         <link rel="stylesheet" type="text/css" href="/css/pages/zoo.css" />
+        <link rel="stylesheet" type="text/css" href="/css/pages/account.css" />
         <link rel="stylesheet" type="text/css" href="/css/components/nav.css" />
         <link rel="stylesheet" type="text/css" href="/css/components/btn.css" />
         <link
@@ -104,17 +105,19 @@
                             alt=""
                         />
                     </button>
+                    <router-link v-if="store.isStaff" class="nav__icon nav__review" to="/review" :title="'Review records' + (store.pending ? ' (' + store.pending + ' waiting)' : '')">
+                        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm2 4v2h10V7zm0 4v2h10v-2zm0 4v2h6v-2z"></path></svg>
+                        <span v-if="store.pending" class="nav__badge">{{ store.pending }}</span>
+                    </router-link>
+                    <router-link class="nav__icon" to="/login" :title="store.username ? 'Signed in as ' + store.username : 'Log in'">
+                        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z"></path></svg>
+                    </router-link>
                     <!-- Replace the '#' with your discord server's invite-->
                     <a class="nav__icon" href="https://discord.gg/y7ckgeakBg">
                         <img src="/assets/discord.svg" alt="Discord Logo" />
                     </a>
-                    <!-- List record submission form, add a link to replace the '#' when putting a link to your list submission form-->
-                    <a
-                        class="nav__cta type-label-lg"
-                        href="https://discord.gg/KFsZ34NFAY"
-                        target="_blank"
-                        >Submit Record</a
-                    >
+                    <!-- Record submission: the site's own page (it links to the Discord form too) -->
+                    <router-link class="nav__cta type-label-lg" to="/submit">Submit Record</router-link>
                 </div>
             </nav>
         </header>

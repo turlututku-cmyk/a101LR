@@ -6,8 +6,22 @@ import { HIGH_HZ_LIMIT } from './util.js';
  */
 const dir = '/data';
 
+/**
+ * Records the owner accepted on the review page. They are live on the list at once.
+ * Asked for once per page load; if the server cannot be reached the list just shows the file records.
+ */
+let liveRecords;
+function fetchLiveRecords() {
+    liveRecords ??= fetch('/api/chat/records?scope=live', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : { records: [] }))
+        .then((data) => data.records || [])
+        .catch(() => []);
+    return liveRecords;
+}
+
 export async function fetchList(file = '_list') {
     const listResult = await fetch(`${dir}/${file}.json`);
+    const live = await fetchLiveRecords();
     try {
         const list = await listResult.json();
         return await Promise.all(
@@ -15,11 +29,18 @@ export async function fetchList(file = '_list') {
                 const levelResult = await fetch(`${dir}/${path}.json`);
                 try {
                     const level = await levelResult.json();
+                    const records = [...level.records];
+                    // a record written in the level's file wins over an accepted submission of the same player
+                    for (const { level: levelPath, ...record } of live) {
+                        if (levelPath !== path) continue;
+                        if (records.some((r) => r.user.toLowerCase() === record.user.toLowerCase())) continue;
+                        records.push(record);
+                    }
                     return [
                         {
                             ...level,
                             path,
-                            records: level.records.sort(
+                            records: records.sort(
                                 (a, b) => b.percent - a.percent,
                             ),
                         },

@@ -19,6 +19,8 @@ const CHANNELS = {
 // Roles are assigned by username. Everyone else is a "member".
 const ROLES = { cduking: "a101", hxmza7: "admin" };
 const MODERATORS = ["a101", "admin"];
+// only the owner reviews record submissions
+const RECORD_REVIEWERS = ["a101"];
 
 // Reserved usernames can only be registered with a claim code (stored here as SHA-256).
 const CLAIM_HASHES = {
@@ -74,6 +76,13 @@ const FORUM_REPLY = 300;
 const FORUM_STATUSES = ["open", "planned", "added", "declined"];
 // padded so that listing the keys gives the posts oldest first
 const forumKey = (id) => `fp:${String(id).padStart(8, "0")}`;
+
+// record submissions: players send them from the site, the list staff accept or reject them
+const RECORD_STATUSES = ["pending", "accepted", "rejected"];
+const RECORD_MIN_AGE_MS = 10 * 60 * 1000;
+const MAX_RECORDS_KEPT = 500;
+const VIDEO_LINK_RE = /^https:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\/\S+$/i;
+const recordKey = (id) => `rs:${String(id).padStart(8, "0")}`;
 
 // live connection
 const MAX_SOCKETS = 500;
@@ -668,6 +677,7 @@ export class ChatRoom extends DurableObject {
         this.forumHits = new Map();
         this.signalHits = new Map();
         this.callHits = new Map();
+        this.recordHits = new Map();
     }
 
     async fetch(request) {
@@ -688,6 +698,10 @@ export class ChatRoom extends DurableObject {
             return this.bossPetEmoji();
         } else if (get && pathname === "/api/chat/zoo") {
             return this.zooPage(request);
+        } else if (get && pathname === "/api/chat/records") {
+            return this.recordsView(request, searchParams);
+        } else if (post && pathname === "/api/chat/records") {
+            return this.recordsAction(request);
         } else if (get && pathname === "/api/chat/forum") {
             return this.forumView(request, searchParams);
         } else if (post && pathname === "/api/chat/forum") {
@@ -2238,6 +2252,95 @@ export class ChatRoom extends DurableObject {
                 if (other !== ws) this.sendTo(other, { type: "call", from: to, signal: { kind: "elsewhere", callId: signal.callId } });
             }
         }
+    }
+
+    // ---------- record submissions ----------
+
+    async recordsView(request, searchParams) {
+        // accepted records are live on the list: anyone can read them (no names of reviewers, notes or ids)
+        if (searchParams.get("scope") === "live") {
+            const live = [...(await this.ctx.storage.list({ prefix: "rs:" })).values()]
+                .filter((r) => r.status === "accepted")
+                .sort((a, b) => a.id - b.id)
+                .map((r) => ({ level: r.level, user: r.user, link: r.link, percent: r.percent, hz: r.hz, device: r.device }));
+            return new Response(JSON.stringify({ records: live }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+        }
+        const username = await this.sessionUser(request);
+        if (!username) return json({ error: "Log in first." }, 401);
+        const lower = username.toLowerCase();
+        const all = [...(await this.ctx.storage.list({ prefix: "rs:" })).values()].sort((a, b) => b.id - a.id);
+        if (searchParams.get("scope") === "mine") return json({ records: all.filter((r) => r.user.toLowerCase() === lower).slice(0, 50) });
+        if (!RECORD_REVIEWERS.includes(roleOf(username))) return json({ error: "Only the list owner can see submissions." }, 403);
+        const wanted = searchParams.get("status");
+        const status = RECORD_STATUSES.includes(wanted) ? wanted : "pending";
+        return json({ records: all.filter((r) => r.status === status).slice(0, 200), pending: all.filter((r) => r.status === "pending").length });
+    }
+
+    async recordsAction(request) {
+        const username = await this.sessionUser(request);
+        if (!username) return json({ error: "Log in first." }, 401);
+        const lower = username.toLowerCase();
+        const body = (await this.readBody(request)) || {};
+        const action = String(body.action ?? "");
+
+        if (action === "submit") {
+            const user = await this.ctx.storage.get(`u:${lower}`);
+            if (Date.now() - (user?.created || 0) < RECORD_MIN_AGE_MS) return json({ error: "New accounts can submit records after 10 minutes." }, 403);
+            const limited = this.rateCheck(username);
+            if (limited) return limited;
+            // only real submissions count, so a typo doesn't use one up
+            const sentThisHour = recent(this.recordHits.get(lower), 60 * 60 * 1000);
+            if (sentThisHour.length >= 5) return json({ error: "You can send 5 records an hour." }, 429);
+
+            const level = String(body.level ?? "").trim();
+            if (!/^[A-Za-z0-9_ .\-]{1,60}$/.test(level)) return json({ error: "Pick a level." }, 400);
+            const [main, aill, data] = await Promise.all([this.fetchAsset("/data/_list.json"), this.fetchAsset("/data/_aill.json"), this.fetchAsset(`/data/${level}.json`)]);
+            const rank = (main || []).indexOf(level) + 1;
+            if (!data || (!rank && !(aill || []).includes(level))) return json({ error: "That level isn't on the list." }, 404);
+            if (rank > 75) return json({ error: "That level is Legacy now, so it takes no new records." }, 400);
+
+            // levels past #50 need the full 100%
+            const need = rank > 50 ? 100 : Number(data.percentToQualify) || 100;
+            const percent = Math.round(Number(body.percent));
+            if (!(percent >= need && percent <= 100)) return json({ error: `This level needs ${need}% or better.` }, 400);
+            const hz = Math.round(Number(body.hz));
+            if (!(hz >= 30 && hz <= 1000)) return json({ error: "Enter the refresh rate (fps) you played at, 30 to 1000." }, 400);
+            const device = body.device === "mobile" ? "mobile" : body.device === "pc" ? "pc" : "";
+            if (!device) return json({ error: "Pick PC or mobile." }, 400);
+            const link = String(body.link ?? "").trim();
+            if (link.length > 200 || !VIDEO_LINK_RE.test(link)) return json({ error: "Add a YouTube link to your video." }, 400);
+            const note = String(body.note ?? "").trim().slice(0, 300);
+
+            if ((data.records || []).some((r) => String(r.user).toLowerCase() === lower)) return json({ error: "You already have a record on this level." }, 400);
+            const all = [...(await this.ctx.storage.list({ prefix: "rs:" })).values()];
+            if (all.some((r) => r.user.toLowerCase() === lower && r.level === level && r.status === "pending")) return json({ error: "You already sent this level. It is waiting for review." }, 400);
+
+            this.recordHits.set(lower, [...sentThisHour, Date.now()]);
+            const id = ((await this.ctx.storage.get("rsn")) || 0) + 1;
+            await this.ctx.storage.put({ rsn: id, [recordKey(id)]: { id, user: username, level, levelName: data.name || level, percent, hz, device, link, note, time: Date.now(), status: "pending" } });
+            // the list stays bounded: the oldest finished ones go first
+            const finished = all.filter((r) => r.status !== "pending").sort((a, b) => a.id - b.id);
+            if (all.length + 1 > MAX_RECORDS_KEPT) await this.ctx.storage.delete(finished.slice(0, all.length + 1 - MAX_RECORDS_KEPT).map((r) => recordKey(r.id)));
+            return json({ ok: true, id });
+        }
+
+        const record = await this.ctx.storage.get(recordKey(Number(body.id)));
+        if (!record) return json({ error: "That submission is gone." }, 404);
+        if (action === "withdraw") {
+            if (record.user.toLowerCase() !== lower || record.status !== "pending") return json({ error: "You can only take back your own waiting submissions." }, 403);
+            await this.ctx.storage.delete(recordKey(record.id));
+            return json({ ok: true });
+        }
+        if (action === "accept" || action === "reject") {
+            if (!RECORD_REVIEWERS.includes(roleOf(username))) return json({ error: "Only the list owner can review." }, 403);
+            record.status = action === "accept" ? "accepted" : "rejected";
+            record.by = username;
+            record.at = Date.now();
+            record.reason = String(body.reason ?? "").trim().slice(0, 200);
+            await this.ctx.storage.put(recordKey(record.id), record);
+            return json({ ok: true });
+        }
+        return json({ error: "Unknown action." }, 400);
     }
 
     // ---------- suggestions forum ----------
