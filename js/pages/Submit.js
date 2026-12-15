@@ -10,7 +10,7 @@ export default {
         <main class="page-account">
             <div class="account-card">
                 <h1>Submit a record</h1>
-                <p>Only the list owner sees submissions. Accepted records are added to the list by hand. You can also use <a href="https://discord.gg/KFsZ34NFAY" target="_blank" rel="noopener noreferrer">the Discord form</a>.</p>
+                <p>Only the list owner sees submissions. An accepted record goes on the list right away. You can also use <a href="https://discord.gg/KFsZ34NFAY" target="_blank" rel="noopener noreferrer">the Discord form</a>.</p>
 
                 <p v-if="!store.username">Log in to submit records. <router-link to="/login">Log in</router-link></p>
                 <form v-else @submit.prevent="send">
@@ -18,8 +18,23 @@ export default {
                         <select v-model="level" :disabled="!levels.length">
                             <option value="" disabled>{{ levels.length ? 'Pick a level' : 'Loading levels...' }}</option>
                             <option v-for="l in levels" :key="l.path" :value="l.path">{{ l.label }}</option>
+                            <option value="__new__">Level not on the list</option>
                         </select>
                     </label>
+                    <template v-if="level === '__new__'">
+                        <p class="account-hint">The level is not on the list yet. Tell us about it; if it fits the list it can be added. Send a full completion (100%).</p>
+                        <label>Level name
+                            <input type="text" v-model.trim="newName" maxlength="60">
+                        </label>
+                        <div class="account-row">
+                            <label>Geometry Dash level ID
+                                <input type="number" v-model.number="newId" min="1">
+                            </label>
+                            <label>Creator
+                                <input type="text" v-model.trim="newCreator" maxlength="32">
+                            </label>
+                        </div>
+                    </template>
                     <div class="account-row">
                         <label>Percent
                             <input type="number" v-model.number="percent" :min="need" max="100">
@@ -40,7 +55,7 @@ export default {
                     <p v-if="need < 100" class="account-hint">This level takes {{ need }}% or better.</p>
                     <p v-if="error" class="account-error">{{ error }}</p>
                     <p v-if="sent" class="account-ok">Sent! You can follow it below.</p>
-                    <button type="submit" class="account-btn" :disabled="busy || !level || !link.trim()">Send record</button>
+                    <button type="submit" class="account-btn" :disabled="busy || !ready">Send record</button>
                     <p class="account-hint">New accounts can submit after 10 minutes. You can send 5 records an hour.</p>
                 </form>
             </div>
@@ -49,7 +64,7 @@ export default {
                 <h2>Your submissions</h2>
                 <div v-for="r in mine" :key="r.id" class="account-item">
                     <div>
-                        <span><b>{{ r.levelName }}</b> &middot; {{ r.percent }}% &middot; {{ r.hz }}hz <span class="account-tag" :class="r.status">{{ r.status }}</span></span>
+                        <span><b>{{ r.levelName }}</b><template v-if="r.newLevel"> (new level)</template> &middot; {{ r.percent }}% &middot; {{ r.hz }}hz <span class="account-tag" :class="r.status">{{ r.status }}</span></span>
                         <small v-if="r.reason">{{ r.reason }}</small>
                     </div>
                     <button v-if="r.status === 'pending'" type="button" class="account-link" @click="withdraw(r)">Take back</button>
@@ -57,10 +72,14 @@ export default {
             </div>
         </main>
     `,
-    data: () => ({ store, levels: [], level: "", percent: 100, hz: 60, device: "pc", link: "", note: "", error: "", sent: false, busy: false, mine: [] }),
+    data: () => ({ store, levels: [], level: "", newName: "", newId: "", newCreator: "", percent: 100, hz: 60, device: "pc", link: "", note: "", error: "", sent: false, busy: false, mine: [] }),
     computed: {
         need() {
             return this.levels.find((l) => l.path === this.level)?.need || 100;
+        },
+        ready() {
+            if (!this.level || !this.link.trim()) return false;
+            return this.level !== "__new__" || !!(this.newName && this.newId && this.newCreator);
         },
     },
     watch: {
@@ -98,7 +117,7 @@ export default {
             this.error = "";
             this.sent = false;
             try {
-                const res = await fetch(API, { method: "POST", headers: this.headers(), body: JSON.stringify({ action: "submit", level: this.level, percent: this.percent, hz: this.hz, device: this.device, link: this.link, note: this.note }) });
+                const res = await fetch(API, { method: "POST", headers: this.headers(), body: JSON.stringify({ action: "submit", level: this.level, newLevel: this.level === "__new__" ? { name: this.newName, id: this.newId, creator: this.newCreator } : null, percent: this.percent, hz: this.hz, device: this.device, link: this.link, note: this.note }) });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) this.error = data.error || "That did not work.";
                 else {
@@ -106,6 +125,9 @@ export default {
                     this.link = "";
                     this.note = "";
                     this.level = "";
+                    this.newName = "";
+                    this.newId = "";
+                    this.newCreator = "";
                     await this.loadMine();
                 }
             } catch {

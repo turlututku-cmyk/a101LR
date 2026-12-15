@@ -79,6 +79,8 @@ const forumKey = (id) => `fp:${String(id).padStart(8, "0")}`;
 
 // record submissions: players send them from the site, the list staff accept or reject them
 const RECORD_STATUSES = ["pending", "accepted", "rejected"];
+// a submission for a level the list does not have yet
+const NEW_LEVEL = "__new__";
 const RECORD_MIN_AGE_MS = 10 * 60 * 1000;
 const MAX_RECORDS_KEPT = 500;
 const VIDEO_LINK_RE = /^https:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\/\S+$/i;
@@ -2260,7 +2262,7 @@ export class ChatRoom extends DurableObject {
         // accepted records are live on the list: anyone can read them (no names of reviewers, notes or ids)
         if (searchParams.get("scope") === "live") {
             const live = [...(await this.ctx.storage.list({ prefix: "rs:" })).values()]
-                .filter((r) => r.status === "accepted")
+                .filter((r) => r.status === "accepted" && r.level !== NEW_LEVEL)
                 .sort((a, b) => a.id - b.id)
                 .map((r) => ({ level: r.level, user: r.user, link: r.link, percent: r.percent, hz: r.hz, device: r.device }));
             return new Response(JSON.stringify({ records: live }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -2292,15 +2294,28 @@ export class ChatRoom extends DurableObject {
             const sentThisHour = recent(this.recordHits.get(lower), 60 * 60 * 1000);
             if (sentThisHour.length >= 5) return json({ error: "You can send 5 records an hour." }, 429);
 
-            const level = String(body.level ?? "").trim();
-            if (!/^[A-Za-z0-9_ .\-]{1,60}$/.test(level)) return json({ error: "Pick a level." }, 400);
-            const [main, aill, data] = await Promise.all([this.fetchAsset("/data/_list.json"), this.fetchAsset("/data/_aill.json"), this.fetchAsset(`/data/${level}.json`)]);
-            const rank = (main || []).indexOf(level) + 1;
-            if (!data || (!rank && !(aill || []).includes(level))) return json({ error: "That level isn't on the list." }, 404);
-            if (rank > 75) return json({ error: "That level is Legacy now, so it takes no new records." }, 400);
-
-            // levels past #50 need the full 100%
-            const need = rank > 50 ? 100 : Number(data.percentToQualify) || 100;
+            // a level that is not on the list yet: the owner reads the details and decides
+            let level = String(body.level ?? "").trim();
+            let data = null;
+            let newLevel = null;
+            let need = 100;
+            if (level === NEW_LEVEL) {
+                const given = body.newLevel || {};
+                const name = String(given.name ?? "").trim();
+                const gdId = Math.round(Number(given.id));
+                const creator = String(given.creator ?? "").trim();
+                if (!name || name.length > 60 || !creator || creator.length > 32 || !(gdId >= 1 && gdId <= 9999999999)) return json({ error: "Enter the level's name, its Geometry Dash ID and its creator." }, 400);
+                newLevel = { name, id: gdId, creator };
+            } else {
+                if (!/^[A-Za-z0-9_ .\-]{1,60}$/.test(level)) return json({ error: "Pick a level." }, 400);
+                const [main, aill, found] = await Promise.all([this.fetchAsset("/data/_list.json"), this.fetchAsset("/data/_aill.json"), this.fetchAsset(`/data/${level}.json`)]);
+                const rank = (main || []).indexOf(level) + 1;
+                if (!found || (!rank && !(aill || []).includes(level))) return json({ error: "That level isn't on the list." }, 404);
+                if (rank > 75) return json({ error: "That level is Legacy now, so it takes no new records." }, 400);
+                data = found;
+                // levels past #50 need the full 100%
+                need = rank > 50 ? 100 : Number(data.percentToQualify) || 100;
+            }
             const percent = Math.round(Number(body.percent));
             if (!(percent >= need && percent <= 100)) return json({ error: `This level needs ${need}% or better.` }, 400);
             const hz = Math.round(Number(body.hz));
@@ -2311,13 +2326,13 @@ export class ChatRoom extends DurableObject {
             if (link.length > 200 || !VIDEO_LINK_RE.test(link)) return json({ error: "Add a YouTube link to your video." }, 400);
             const note = String(body.note ?? "").trim().slice(0, 300);
 
-            if ((data.records || []).some((r) => String(r.user).toLowerCase() === lower)) return json({ error: "You already have a record on this level." }, 400);
+            if (data && (data.records || []).some((r) => String(r.user).toLowerCase() === lower)) return json({ error: "You already have a record on this level." }, 400);
             const all = [...(await this.ctx.storage.list({ prefix: "rs:" })).values()];
-            if (all.some((r) => r.user.toLowerCase() === lower && r.level === level && r.status === "pending")) return json({ error: "You already sent this level. It is waiting for review." }, 400);
+            if (all.some((r) => r.user.toLowerCase() === lower && r.level === level && r.status === "pending" && (!newLevel || r.newLevel?.id === newLevel.id))) return json({ error: "You already sent this level. It is waiting for review." }, 400);
 
             this.recordHits.set(lower, [...sentThisHour, Date.now()]);
             const id = ((await this.ctx.storage.get("rsn")) || 0) + 1;
-            await this.ctx.storage.put({ rsn: id, [recordKey(id)]: { id, user: username, level, levelName: data.name || level, percent, hz, device, link, note, time: Date.now(), status: "pending" } });
+            await this.ctx.storage.put({ rsn: id, [recordKey(id)]: { id, user: username, level, levelName: newLevel ? newLevel.name : data.name || level, ...(newLevel ? { newLevel } : {}), percent, hz, device, link, note, time: Date.now(), status: "pending" } });
             // the list stays bounded: the oldest finished ones go first
             const finished = all.filter((r) => r.status !== "pending").sort((a, b) => a.id - b.id);
             if (all.length + 1 > MAX_RECORDS_KEPT) await this.ctx.storage.delete(finished.slice(0, all.length + 1 - MAX_RECORDS_KEPT).map((r) => recordKey(r.id)));

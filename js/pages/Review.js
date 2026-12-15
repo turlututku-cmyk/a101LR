@@ -24,16 +24,18 @@ export default {
                     <div v-for="r in records" :key="r.id" class="review-item" :class="r.status">
                         <div class="review-text">
                             <b>{{ r.user }} &middot; {{ r.levelName }} &middot; {{ r.percent }}%</b>
+                            <span v-if="r.newLevel">New level, not on the list yet &middot; GD ID {{ r.newLevel.id }} &middot; by {{ r.newLevel.creator }}</span>
                             <a :href="r.link" target="_blank" rel="noopener noreferrer">{{ r.link }}</a>
                             <span>{{ r.device }} &middot; {{ r.hz }}Hz &middot; {{ new Date(r.time).toLocaleString() }} &middot; {{ r.status }}</span>
                             <span v-if="r.note">Note: {{ r.note }}</span>
-                            <span v-if="r.status === 'accepted'">Live on the list now.</span>
+                            <span v-if="r.status === 'accepted' && !r.newLevel">Live on the list now.</span>
+                            <span v-if="r.status === 'accepted' && r.newLevel">Accepted. It goes live once the level is added to the list.</span>
                             <span v-if="r.status === 'rejected' && r.reason">Reason: {{ r.reason }}</span>
                         </div>
                         <div class="review-actions">
                             <button v-if="r.status === 'pending'" type="button" class="review-btn" :disabled="busy" @click="decide(r, 'accept')">Accept</button>
                             <button v-if="r.status === 'pending'" type="button" class="review-btn ghost" :disabled="busy" @click="decide(r, 'reject')">Reject</button>
-                            <button v-if="r.status === 'accepted'" type="button" class="review-btn ghost" :disabled="busy" @click="decide(r, 'reject')">Take off the list</button>
+                            <button v-if="r.status === 'accepted'" type="button" class="review-btn ghost" :disabled="busy" @click="decide(r, 'reject')">{{ r.newLevel ? 'Undo' : 'Take off the list' }}</button>
                         </div>
                     </div>
                 </template>
