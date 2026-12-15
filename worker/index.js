@@ -2308,9 +2308,9 @@ export class ChatRoom extends DurableObject {
                 newLevel = { name, id: gdId, creator };
             } else {
                 if (!/^[A-Za-z0-9_ .\-]{1,60}$/.test(level)) return json({ error: "Pick a level." }, 400);
-                const [main, aill, found] = await Promise.all([this.fetchAsset("/data/_list.json"), this.fetchAsset("/data/_aill.json"), this.fetchAsset(`/data/${level}.json`)]);
+                const [main, aill, atpll, found] = await Promise.all([this.fetchAsset("/data/_list.json"), this.fetchAsset("/data/_aill.json"), this.fetchAsset("/data/_atpll.json"), this.fetchAsset(`/data/${level}.json`)]);
                 const rank = (main || []).indexOf(level) + 1;
-                if (!found || (!rank && !(aill || []).includes(level))) return json({ error: "That level isn't on the list." }, 404);
+                if (!found || (!rank && !(aill || []).includes(level) && !(atpll || []).includes(level))) return json({ error: "That level isn't on the list." }, 404);
                 if (rank > 75) return json({ error: "That level is Legacy now, so it takes no new records." }, 400);
                 data = found;
                 // levels past #50 need the full 100%

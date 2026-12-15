@@ -91,13 +91,16 @@ export default {
         },
     },
     async mounted() {
-        const [main, aill] = await Promise.all([fetchList("_list"), fetchList("_aill")]);
+        const [main, aill, atpll] = await Promise.all([fetchList("_list"), fetchList("_aill"), fetchList("_atpll")]);
         const options = [];
         (main || []).forEach(([level], i) => {
             if (level && i < LEGACY_FROM) options.push({ path: level.path, label: `#${i + 1} ${level.name}`, need: i >= 50 ? 100 : Number(level.percentToQualify) || 100 });
         });
         (aill || []).forEach(([level], i) => {
             if (level) options.push({ path: level.path, label: `AILL #${i + 1} ${level.name}`, need: Number(level.percentToQualify) || 100 });
+        });
+        (atpll || []).forEach(([level], i) => {
+            if (level) options.push({ path: level.path, label: `ATPLL #${i + 1} ${level.name}`, need: Number(level.percentToQualify) || 100 });
         });
         this.levels = options;
         if (store.username) this.loadMine();
